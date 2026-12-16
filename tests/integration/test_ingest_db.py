@@ -83,7 +83,7 @@ def _rows(url: str, query: str, params: tuple = ()) -> list[tuple]:
 def _snapshot(url: str) -> dict[str, object]:
     """Row counts of every data table plus content checksums of ts.nav and ref.scheme."""
     snap: dict[str, object] = {}
-    for table in ("ts.nav", "ref.scheme", "raw.quarantine", "raw.nav_audit"):
+    for table in ("ts.nav", "ref.scheme", "raw.quarantine", "raw.quarantine_item", "raw.nav_audit"):
         snap[f"count {table}"] = _scalar(url, f"SELECT count(*) FROM {table}")
     snap["checksum ts.nav"] = _scalar(
         url,
@@ -147,6 +147,11 @@ def test_zero_nav_row_is_quarantined(fresh_db):
     assert (nav_date, nav_text) == ("2008-10-02", "0")
     assert reason
     assert resolution is None  # open for human review, not silently resolved
+    items = _rows(
+        fresh_db,
+        "SELECT reason, resolution FROM raw.quarantine_item WHERE scheme_code = 108694",
+    )
+    assert items == [(reason, None)]  # one open item for a person
     assert _last_run(fresh_db)["rows_quarantined"] >= 1
 
 

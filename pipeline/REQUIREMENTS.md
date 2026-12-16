@@ -15,4 +15,8 @@ Environment: `DATABASE_URL` (secret, set in Render). Jobs:
 - One-off history: `python -m pipeline.backfill --start YYYY-MM-DD --end YYYY-MM-DD [--window-days 30] [--sleep 3]`.
   Run the backfill before the first nightly ingest. Re-running resumes after the last successful window.
 
-Database: apply `db/001_init.sql` through the `migrate` workflow (needs PostgreSQL 15+ for `NULLS NOT DISTINCT`).
+Database: apply `db/001_init.sql` and `db/002_quarantine_items_and_rls.sql` through the `migrate` workflow
+(needs PostgreSQL 15+ for `NULLS NOT DISTINCT`). Deploy pipeline code that uses rulebook 1.1.0 only after db/002 has
+been applied: it writes `raw.quarantine_item`, `raw.quarantine.item_id`, `raw.ingest_runs.rows_released` and `notes`.
+The pipeline must connect as the owner of the `raw`, `ref` and `ts` tables (row level security is on, with no
+policies; owners are not affected).
