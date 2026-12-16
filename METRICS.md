@@ -1,6 +1,6 @@
 # METRICS.md: the formula rulebook
 
-**Version:** 1.0.0-draft · **Owner:** fund-expert agent · **Status:** awaiting owner approval
+**Version:** 1.0.0 · **Owner:** fund-expert agent · **Status:** approved by owner on 2026-12-17
 
 This file is the single source of truth for every number the project computes. The engine (`engine/`) and the
 expert's independent calculator (`expert/`) are both written from this file alone. When they disagree, one of them
@@ -9,8 +9,8 @@ does not follow this file, and that is a bug.
 Versioning: MAJOR when an existing number would change, MINOR when a metric is added, PATCH for wording only.
 Every computed metric row stores the version that produced it.
 
-Rows marked **[decision]** are conventions the fund expert proposed. They become final when the owner approves this
-version, and the AMFI reconciliation tests each one.
+Rows marked **[decision]** are conventions the fund expert proposed. The owner approved them in version 1.0.0, and
+they remain subject to testing by the AMFI reconciliation.
 
 ---
 
@@ -228,4 +228,4 @@ previous trading day. **[decision]**
 
 | Version | Date | Change | Approved by |
 | --- | --- | --- | --- |
-| 1.0.0-draft | 2026-12-17 | First rulebook | (pending) |
+| 1.0.0 | 2026-12-17 | First rulebook, all [decision] conventions approved | anshuman762 (owner) |
