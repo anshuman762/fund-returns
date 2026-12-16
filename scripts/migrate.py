@@ -70,6 +70,67 @@ def parse_until(value: str) -> str:
     return match.group(1)
 
 
+_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
+_TXN_START = re.compile(
+    r"^(?:BEGIN|START\s+TRANSACTION|COMMIT|END|ABORT|ROLLBACK(?!\s+TO\b))\b",
+    re.IGNORECASE,
+)
+
+
+def strip_comments_and_literals(sql: str) -> str:
+    """Blank out comments, quoted strings, quoted identifiers and dollar-quoted bodies, keeping semicolons outside."""
+    out: list[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if sql.startswith("--", i):
+            j = sql.find("\n", i)
+            i = n if j == -1 else j
+            out.append(" ")
+        elif sql.startswith("/*", i):
+            depth, i = 1, i + 2  # PostgreSQL block comments nest
+            while i < n and depth:
+                if sql.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif sql.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            out.append(" ")
+        elif c in ("'", '"'):
+            i += 1
+            while i < n:
+                if sql[i] == c:
+                    if i + 1 < n and sql[i + 1] == c:  # doubled quote is an escaped quote
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                if c == "'" and sql[i] == "\\" and i + 1 < n:  # tolerate E'...\'...' strings
+                    i += 2
+                    continue
+                i += 1
+            out.append(" ")
+        elif c == "$" and (m := _DOLLAR_TAG.match(sql, i)) and not (i and (sql[i - 1].isalnum() or sql[i - 1] == "_")):
+            end = sql.find(m.group(0), m.end())
+            i = n if end == -1 else end + len(m.group(0))
+            out.append(" ")
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def transaction_statements(sql: str) -> list[str]:
+    """Return top-level statements in `sql` that start, end or abort a transaction (BEGIN, COMMIT, ...)."""
+    found = []
+    for stmt in strip_comments_and_literals(sql).split(";"):
+        stmt = " ".join(stmt.split())
+        if _TXN_START.match(stmt):
+            found.append(stmt[:60])
+    return found
+
+
 def applied_versions(conn: psycopg.Connection) -> set[str]:
     with conn.cursor() as cur:
         cur.execute("SELECT to_regclass('raw.schema_migrations')")
@@ -118,6 +179,20 @@ def main(argv: list[str] | None = None) -> int:
         if not pending:
             print("The database is up to date. Nothing to run.")
             return 0
+
+        # The runner owns the transaction for each file. A file with its own BEGIN/COMMIT would end that
+        # transaction early, so a later failure could leave half the file applied. Check all files before any run.
+        offenders = {m.path.name: transaction_statements(m.path.read_text(encoding="utf-8")) for m in pending}
+        offenders = {name: stmts for name, stmts in offenders.items() if stmts}
+        if offenders:
+            for name, stmts in offenders.items():
+                print(f"{name} manages its own transaction: {'; '.join(stmts)}", file=sys.stderr)
+            print(
+                "Remove BEGIN/START TRANSACTION/COMMIT/END/ROLLBACK from these files. This script wraps each file "
+                "in its own transaction. Nothing was run.",
+                file=sys.stderr,
+            )
+            return 2
 
         if args.dry_run:
             print("Dry run. These files would run, in this order:")
