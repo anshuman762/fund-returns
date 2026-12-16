@@ -1,16 +1,40 @@
 # METRICS.md: the formula rulebook
 
-**Version:** 1.0.0 · **Owner:** fund-expert agent · **Status:** approved by owner on 2026-12-17
+**Version:** 1.1.0-draft · **Owner:** fund-expert agent · **Status:** awaiting owner approval (1.0.0 approved by
+owner on 2026-12-17)
+
+### Changes in 1.1.0
+
+Only §8 (ingest validation) changes. No formula, worked example or engine-vs-expert tolerance in §0 to §7 changes.
+
+- **Hold rule (§8.4):** count only schemes that publish on business days (not liquid, money-market or overnight),
+  compare with the median of the last 10 business days, and ignore dates where almost no such scheme reports. This
+  stops weekends and market holidays from holding the load.
+- **Gap scaling (§8.3.2):** if the previous NAV is more than 7 days old, the day-on-day limit grows with the gap
+  (square-root rule), capped at 50%, so a scheme that resumes after a gap is not wrongly blocked.
+- **No more cascades (§8.3.5):** a quarantined NAV becomes a second reference. If the next NAV agrees with it, both
+  load automatically; if the next NAV returns to the old level, the odd value is rejected automatically. Only
+  halvings, doublings and ambiguous cases wait for a person.
+- **One open item per scheme and reason (§8.3.6):** later rows join the open item, so the review queue and GitHub
+  issues stop growing daily for one problem.
+- **First NAV (§8.3.4):** a scheme's first NAV below ₹1 is held for review (catches placeholders such as 0.0001).
+- **Late rows (§8.3.3):** a backfilled or corrected NAV is checked against both stored neighbours; stored rows are
+  never re-checked or removed because a late row arrived.
+- **Category `other` (§8.3.1):** fund of funds, solution-oriented and unrecognised headings use the 20% limit.
+- **Launch-date check (§8.2):** removed until we have a launch-date source.
+- **"Not in the scheme master" (§8.2):** means the row has no usable scheme code. New codes are accepted.
+- **Non-numeric NAVs (§8.1):** skipped, recorded as resolved `skipped_non_numeric`, never sent for review.
 
 This file is the single source of truth for every number the project computes. The engine (`engine/`) and the
 expert's independent calculator (`expert/`) are both written from this file alone. When they disagree, one of them
 does not follow this file, and that is a bug.
 
 Versioning: MAJOR when an existing number would change, MINOR when a metric is added, PATCH for wording only.
-Every computed metric row stores the version that produced it.
+Every computed metric row stores the version that produced it. A change to §8 that changes no formula is MINOR
+**[decision]** (it changes which rows are stored, not how any metric is computed).
 
-Rows marked **[decision]** are conventions the fund expert proposed. The owner approved them in version 1.0.0, and
-they remain subject to testing by the AMFI reconciliation.
+Rows marked **[decision]** are conventions the fund expert proposed. The owner approved those in §0 to §7 in version
+1.0.0, and they remain subject to testing by the AMFI reconciliation. The §8 rules new in 1.1.0 await approval.
 
 ---
 
@@ -200,18 +224,187 @@ the date NAV reached 125.
 
 ---
 
-## 8. Validation thresholds (used by the pipeline, owned here)
+## 8. Ingest validation (used by the pipeline, owned here)
 
-A NAV row is quarantined, not loaded, when:
+These rules apply to every NAV row the pipeline reads (daily file and history backfill) before it reaches `ts.nav`.
+Terms: a **stored** NAV is in `ts.nav`; an **item** is a quarantine record awaiting resolution (it may hold several
+rows, §8.3.6); the **gap** between two NAV dates is the number of calendar days between them; "today" is the IST date.
+Within one run, rows are decided per scheme in date order, and each decision counts before the next row is checked.
 
-- the NAV is zero, negative or not a number
-- the date is in the future or before the scheme's launch
-- the day-on-day change exceeds the category limit: 20% for equity, hybrid and index funds; 5% for debt funds;
-  1% for overnight, liquid and money-market funds **[decision]**
-- the scheme code is not in the scheme master
+### 8.1 Rows skipped without review
 
-The whole night's load is held for review when the number of schemes reported falls more than 10% below the
-previous trading day. **[decision]**
+- A NAV that is not a number (seen: `N.A.`, `-`, `#DIV/0!`, `#N/A`, `B.C.`, `1000(Div0.1817645)`) is not loaded,
+  is counted as skipped, and is recorded in quarantine already resolved as `skipped_non_numeric`. It never enters the
+  review queue or opens an issue. **[decision]** Reason: these are AMFI placeholders (mostly 2006 to 2008 history
+  and stale rows repeated nightly); a missing NAV is unknown, and there is nothing a reviewer can fix.
+
+### 8.2 Rows quarantined on their own content
+
+| Check | Reason code | Review |
+| --- | --- | --- |
+| NAV is zero or negative | `nav_not_positive` | person |
+| NAV date is after today | `future_date` | person |
+| Scheme code is not a positive integer | `no_scheme_code` | person |
+
+- **"Not in the scheme master"** means the row has no usable scheme code (the third row above). A new positive
+  code is accepted and added to the scheme master. **[decision]** Reason: AMFI's NAV file is itself the
+  authoritative list of live codes, and the first-NAV check (§8.3.4) guards a new code's first value.
+- **The launch-date check is removed.** **[decision]** Reason: we have no launch-date source (our own first NAV date
+  cannot be used to reject our own data); §8.3.4 catches the failure we have actually seen (placeholder values). It
+  can return in a later version once a launch-date source is loaded. **[verify]** whether AMFI publishes scheme
+  launch dates in a downloadable file.
+- The pipeline's storage guards (unparseable date, NAV beyond `NUMERIC(20,8)`, conflicting duplicates of one scheme
+  and date in a file, malformed lines) stay as they are, reviewed by a person.
+
+### 8.3 Day-on-day check
+
+#### 8.3.1 Category limits
+
+| Category class | Limit |
+| --- | --- |
+| Equity, hybrid, index (includes ETFs) | 20% |
+| Debt | 5% |
+| Overnight, liquid, money market | 1% |
+| Other: fund of funds, solution-oriented (retirement, children's), any unrecognised heading | 20% |
+
+The first three rows are unchanged from 1.0.0 **[decision]**. The `other` limit is **[decision]**. Reason: these
+schemes hold equity, overseas or mixed assets, so a tighter limit would quarantine genuine moves, while 20% still
+catches decimal and unit errors (×10, ÷10).
+
+#### 8.3.2 Gap scaling
+
+For a comparison between a row and a reference NAV `ref` whose dates are `g` calendar days apart:
+
+```
+limit_eff = limit                              if g ≤ 7
+limit_eff = min(limit × √(g / 7), 0.50)        if g > 7
+fails     = |NAV / ref − 1| > limit_eff
+```
+
+**[decision]** Reason: price moves grow roughly with the square root of time; 7 days matches the stale limit in §0.3,
+so ordinary weekends and holidays keep the plain limit; the 50% cap means a halving or doubling is always caught.
+
+**Worked example** (computed with `decimal`, 28 digits):
+
+| Class | Limit | g | limit_eff |
+| --- | --- | --- | --- |
+| Debt | 5% | 3 | 5.00% |
+| Debt | 5% | 28 | 10.00% |
+| Equity | 20% | 8 | 21.38% |
+| Equity | 20% | 63 | 50.00% (cap) |
+| Liquid | 1% | 365 | 7.22% |
+
+A debt scheme resuming after 120 days at 54.5000 against a last NAV of 50.0000 moves +9.00% against a limit of
+20.70%, so it loads.
+
+#### 8.3.3 Reference NAVs and late rows
+
+For a row of scheme `s` dated `d`:
+
+- `S` = the latest stored NAV of `s` dated before `d`.
+- `N` = the earliest stored NAV of `s` dated after `d`. This exists only for backfilled or late rows.
+- `Q` = the latest row of `s`'s open `day_change_exceeds_limit` item, if that row is dated after `S` and before `d`.
+
+Rules:
+
+1. No `S`, no `N` and no `Q`: this is the scheme's first NAV; apply §8.3.4.
+2. `N` exists (a late row, or AMFI's corrected value for a date already stored): the row loads if it passes against
+   `S` (when `S` exists) and against `N`; otherwise it is quarantined as `day_change_exceeds_limit`. `Q` is not used.
+3. Otherwise, with no `Q`: the row loads if it passes against `S`; otherwise it is quarantined as
+   `day_change_exceeds_limit` and opens (or joins) the scheme's item.
+4. Otherwise, with `Q`: apply §8.3.5.
+
+Stored rows are never re-checked or removed because a late row arrives. **[decision]** Reason: what is stored must
+not depend on the order files were loaded in; a stored NAV changes only through an AMFI correction or a person's
+resolution.
+
+#### 8.3.4 First NAV
+
+A scheme's first NAV (rule 1 above) is quarantined as `first_nav_implausible` when it is below 1.0000, and loaded
+otherwise. Such an item is never released automatically. **[decision]** Reason: a first NAV below ₹1 is far below
+any usual launch price, so it is either a placeholder (the 0.0001 row for scheme 146837 seen in the daily file) or
+a rare case such as a segregated portfolio; both need a person. While the item is open, the scheme's next row is
+again treated as a first NAV.
+
+#### 8.3.5 Open items: confirming or rejecting a jump
+
+When `s` has an open day-change item whose latest row is `Q`, a new row `r` is checked against both `S` and `Q`
+(each with its own gap, §8.3.2):
+
+| r against S | r against Q | Result |
+| --- | --- | --- |
+| passes | fails | Load `r`. Resolve the item `rejected_reverted`: `Q` was a one-off and its rows are never loaded. |
+| fails | passes | If 0.5 ≤ Q / S ≤ 2: load `Q` and `r`, resolve the item `confirmed_by_next_nav` (any earlier rows in the item stay unloaded). Otherwise `r` joins the item, which stays open for a person, marked `extreme_move`. |
+| passes | passes | Load `r`. The item stays open for a person (ambiguous). `Q` stops being a reference because `r` is now stored after it. |
+| fails | fails | `r` joins the item and becomes its latest row (the new `Q`). |
+
+**[decision]** Reason: two consecutive NAVs at a new level are strong evidence of a genuine move (a debt repricing, a
+segregated portfolio, a resumption), and a value the next NAV contradicts is a one-off error. A scheme stays frozen
+only after a halving or doubling, which is almost always a unit or decimal error or a corporate action (face-value
+change, merger) that a person must look at. AMFI can still correct any date later through rule 2 of §8.3.3.
+
+**Worked examples** (computed with `decimal`, 28 digits):
+
+- *Debt level shift (limit 5%).* `S` = 100.0000; the next NAV 92.0000 (−8.00%) is quarantined. The next NAV
+  92.1000 is −7.90% against `S` (fails) and +0.11% against `Q` (passes); Q / S = 0.92. Both 92.0000 and 92.1000
+  load, and the item is resolved `confirmed_by_next_nav`.
+- *Liquid spike (limit 1%).* `S` = 1000.0000; the next NAV 1100.0000 (+10.00%) is quarantined. The next NAV
+  1000.2000 is +0.02% against `S` (passes) and −9.07% against `Q` (fails). 1000.2000 loads, and the item is resolved
+  `rejected_reverted`.
+- *Unit error (limit 20%).* `S` = 25.5000; the next NAV 255.0000 is quarantined. The next NAV 256.1000 is +0.43%
+  against `Q` (passes) and +904.31% against `S` (fails), but Q / S = 10, so it joins the item and waits for a person.
+
+#### 8.3.6 One open item per scheme and reason
+
+For rows with a usable scheme code there is at most one open item per (scheme code, reason). A later quarantined row
+with the same scheme code and reason is recorded and linked to that item; it does not open a new one. The review
+queue, the workbench and GitHub issues count items, not rows. Rows without a usable code stay deduplicated per
+distinct line, as in 1.0.0. **[decision]** Reason: one problem should produce one thing to review.
+
+Items that need a person: `nav_not_positive`, `future_date`, `no_scheme_code`, `first_nav_implausible`, the storage
+guards in §8.2, and day-change items marked `extreme_move` or left open as ambiguous (§8.3.5). Every other outcome
+above resolves automatically and is recorded with its resolution code.
+
+### 8.4 Whole-load hold rule (daily file only)
+
+Definitions:
+
+- **Business-day count** `c(d)` = the number of distinct scheme codes outside the overnight, liquid and money-market
+  class that have a numeric NAV dated `d`. For the file, it is counted from the file's rows before the row checks
+  (a quarantined row still counts as reported). For stored data, it is counted from `ts.nav`.
+- **Window** = stored dates from today − 30 to today − 1.
+- **Business date** in the window = a date with `c(d)` ≥ 10% of the largest `c(d)` in the window.
+- **Baseline** `B` = the median of `c(d)` over the 10 most recent business dates in the window (all of them if there
+  are fewer). If there are fewer than 5, the hold rule is not applied, and the run records why.
+- **File date** `D` = the latest date on or before today in the file with `c(d)` ≥ 10% of `B`. The file's other dates
+  ("thin dates": weekends and holidays where almost only liquid and overnight funds publish, and old rows of dormant
+  schemes) are not used by the hold rule; their rows go through the row checks as usual. The run records each thin
+  date that is later than `D`, with its count.
+
+The load is **held** when no file date `D` exists, or when `c(D)` in the file is below 90% of `B`. What happens to a
+held load is unchanged from 1.0.0. **[decision]** Reason: counting only schemes that publish on business days makes
+weekends and holidays like-for-like; a 10-day median means one odd day does not set the bar; and 10% separates a
+business day (thousands of schemes) from a date where almost only liquid and overnight funds report.
+
+**Market holidays and weekends.** On the night of a weekday market holiday or a weekend day, the file's newest date
+is thin (only liquid and overnight funds), so `D` is the previous business date, which is already stored and has a
+full count; the load is not held, and the liquid and overnight rows for the holiday load after the row checks. A
+holiday or weekend date never becomes a business date in the window, so it never lowers the baseline.
+
+**Worked example** (computed): the last 10 business-date counts are 7,790; 7,802; 7,795; 7,810; 7,801; 7,798; 7,805;
+7,812; 7,807; 7,800, so `B` = 7,801.5. Dates with fewer than 780.15 such schemes are thin (a Saturday with only
+liquid funds has close to 0). The hold threshold is 7,021.35: a file date with 7,795 schemes loads; one with 6,900 is
+held.
+
+### 8.5 Open questions for the owner (not settled by this draft)
+
+1. **Partial upload.** If the nightly download catches AMFI's file mid-update and fewer than 10% of schemes carry
+   the new date, that date counts as thin: those rows load and the load is not held. The other schemes' NAVs for
+   that date would then have to come from the history backfill. Is that acceptable, or should a thin weekday date
+   also hold the load?
+2. **IDCW payouts.** An IDCW option's NAV falls by its payout. A large payout on a debt IDCW option can exceed the
+   5% limit. Under §8.3.5 the next NAV confirms it a day later, so the scheme does not freeze, but that day loads one
+   night late. Acceptable, or should IDCW options get a separate rule?
 
 ---
 
@@ -223,9 +416,14 @@ previous trading day. **[decision]**
 - SEBI circular of 15 March 2017 and Clause C(4) of the 22 August 2011 circular: no past performance for schemes
   under one year old.
 - AMFI NAV download and fund performance pages: amfiindia.com.
+- §8 has no external source: its rules are **[decision]** conventions based on the AMFI file formats seen on
+  2026-12-17 (`pipeline/samples/FORMAT_NOTES.md`) and the data agent's questions (`pipeline/QUESTIONS.md`). The AMFI
+  scheme details page (amfiindia.com/otherdata/scheme-details) was checked on 2026-12-17 for a downloadable launch
+  date and none was found. **[verify]**
 
 ## Change log
 
 | Version | Date | Change | Approved by |
 | --- | --- | --- | --- |
 | 1.0.0 | 2026-12-17 | First rulebook, all [decision] conventions approved | anshuman762 (owner) |
+| 1.1.0-draft | 2026-12-17 | §8 ingest validation rewritten: hold rule baseline, gap scaling, cascade fix, one item per scheme and reason, first-NAV check, late rows, `other` limit, launch-date check removed, Q1 and Q4 settled. No formula changes. | pending |
