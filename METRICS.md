@@ -1,7 +1,6 @@
 # METRICS.md: the formula rulebook
 
-**Version:** 1.1.0-draft · **Owner:** fund-expert agent · **Status:** awaiting owner approval (1.0.0 approved by
-owner on 2026-12-17)
+**Version:** 1.1.0 · **Owner:** fund-expert agent · **Status:** approved by owner on 2026-12-17
 
 ### Changes in 1.1.0
 
@@ -34,7 +33,7 @@ Every computed metric row stores the version that produced it. A change to §8 t
 **[decision]** (it changes which rows are stored, not how any metric is computed).
 
 Rows marked **[decision]** are conventions the fund expert proposed. The owner approved those in §0 to §7 in version
-1.0.0, and they remain subject to testing by the AMFI reconciliation. The §8 rules new in 1.1.0 await approval.
+1.0.0, and they remain subject to testing by the AMFI reconciliation. The owner approved the §8 rules new in 1.1.0 on 2026-12-17.
 
 ---
 
@@ -396,15 +395,14 @@ holiday or weekend date never becomes a business date in the window, so it never
 liquid funds has close to 0). The hold threshold is 7,021.35: a file date with 7,795 schemes loads; one with 6,900 is
 held.
 
-### 8.5 Open questions for the owner (not settled by this draft)
+### 8.5 Recorded trade-offs (owner-approved on 2026-12-17)
 
 1. **Partial upload.** If the nightly download catches AMFI's file mid-update and fewer than 10% of schemes carry
    the new date, that date counts as thin: those rows load and the load is not held. The other schemes' NAVs for
-   that date would then have to come from the history backfill. Is that acceptable, or should a thin weekday date
-   also hold the load?
-2. **IDCW payouts.** An IDCW option's NAV falls by its payout. A large payout on a debt IDCW option can exceed the
-   5% limit. Under §8.3.5 the next NAV confirms it a day later, so the scheme does not freeze, but that day loads one
-   night late. Acceptable, or should IDCW options get a separate rule?
+   that date come from the history backfill. A thin weekday date does not hold the load. **[decision]**
+2. **IDCW payouts.** An IDCW option's NAV falls by its payout, and a large payout on a debt IDCW option can exceed
+   the 5% limit. No separate IDCW rule: under §8.3.5 the next NAV confirms the drop, so the scheme does not freeze and
+   that day's NAV loads one night late. **[decision]**
 
 ---
 
@@ -426,4 +424,4 @@ held.
 | Version | Date | Change | Approved by |
 | --- | --- | --- | --- |
 | 1.0.0 | 2026-12-17 | First rulebook, all [decision] conventions approved | anshuman762 (owner) |
-| 1.1.0-draft | 2026-12-17 | §8 ingest validation rewritten: hold rule baseline, gap scaling, cascade fix, one item per scheme and reason, first-NAV check, late rows, `other` limit, launch-date check removed, Q1 and Q4 settled. No formula changes. | pending |
+| 1.1.0 | 2026-12-17 | §8 ingest validation rewritten: hold rule baseline, gap scaling, cascade fix, one item per scheme and reason, first-NAV check, late rows, `other` limit, launch-date check removed, Q1 and Q4 settled, §8.5 trade-offs recorded. No formula changes. | anshuman762 (owner) |
