@@ -1,0 +1,59 @@
+Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
+
+Open Ended Schemes(Children’s Fund - Childrens' Fund)
+
+Axis Mutual Fund
+
+135762;INF846K01WO1;-;Axis Children's Fund;Direct Plan;Growth Option;31.7315;16-Dec-2026
+135765;INF846K01WP8;-;Axis Children's Fund;Direct Plan;IDCW Option;29.2305;16-Dec-2026
+135759;INF846K01WJ1;-;Axis Children's Fund;Regular Plan;Growth Option;27.5710;16-Dec-2026
+135763;INF846K01WS2;INF846K01WQ6;Axis Children's Fund;Direct Plan;IDCW Option;29.2857;16-Dec-2026
+
+Open Ended Schemes(Equity Scheme - Large Cap Fund)
+
+Aditya Birla Sun Life Mutual Fund
+
+119528;INF209K01YY7;-;Aditya Birla Sun Life Large Cap Fund;Direct Plan;GROWTH;609.89;16-Dec-2026
+119527;INF209K01YX9;INF209K01YW1;Aditya Birla Sun Life Large Cap Fund;;;91.24;16-Dec-2026
+103174;INF209K01BR9;-;Aditya Birla Sun Life Large Cap Fund;Regular Plan;GROWTH;546.84;16-Dec-2026
+103173;INF209K01BO6;INF209K01EC5;Aditya Birla Sun Life Large Cap Fund;Regular Plan;IDCW;37.86;16-Dec-2026
+
+Bajaj Finserv Mutual Fund
+
+152783;INF0QA701896;-;BAJAJ FINSERV LARGE CAP FUND;Direct Plan;Growth;11.013;16-Dec-2026
+
+Open Ended Schemes(Debt Scheme - Liquid Fund)
+
+Bandhan Mutual Fund
+
+108694;INF194K01VP5;INF194K01VO8;BANDHAN LIQUID Fund;;;0;02-Oct-2008
+108692;INF194K01VZ4;INF194K01VY7;BANDHAN LIQUID Fund;Regular Plan;Daily IDCW;1001.4161;16-Dec-2026
+108690;INF194K01VX9;-;BANDHAN LIQUID Fund;Regular Plan;Growth;3444.3705;16-Dec-2026
+
+Open Ended Schemes(Debt Scheme - Corporate Bond Fund)
+
+ICICI Prudential Mutual Fund
+
+130947;INF109KA1I84;-;ICICI Prudential Corporate Bond Fund;;;14.9782;24-Apr-2020
+111988;INF109K01CR9;-;ICICI Prudential Corporate Bond Fund;;;10.1065;16-Sep-2022
+
+Open Ended Schemes(Other Scheme - Index Funds)
+
+Aditya Birla Sun Life Mutual Fund
+
+150702;INF209KB14N1;-;Aditya Birla Sun Life Crisil IBX 50:50 Gilt Plus SDL Apr 2028 Index Fund;Direct Plan;GROWTH;13.5135;16-Dec-2026
+150704;INF209KB15N8;-;Aditya Birla Sun Life Crisil IBX 50:50 Gilt Plus SDL Apr 2028 Index Fund;Direct Plan;IDCW Payout;13.5106;16-Dec-2026
+
+Close Ended Schemes(ELSS)
+
+Bank of India Mutual Fund
+
+141950;INF761K01DS3;-;BANK OF INDIA MID CAP TAX FUND SERIES 1;Direct Plan;Growth;32.29;16-Dec-2026
+141949;INF761K01DT1;-;BANK OF INDIA MID CAP TAX FUND SERIES 1;Direct Plan;IDCW;32.29;16-Dec-2026
+
+Interval Fund Schemes(Income)
+
+Kotak Mahindra Mutual Fund
+
+146839;-;INF174KA1DD0;Kotak Monthly Interval Plan Series 4;;;10.0087785;17-Apr-2019
+146837;INF174KA1DB4;-;Kotak Monthly Interval Plan Series 4;;;0.0001;22-Apr-2019
