@@ -3,7 +3,8 @@
     python -m pipeline.ingest_daily [--file PATH]
 
 Fetch NAVAll.txt (or read --file), land the raw bytes (gzip) and SHA-256, parse, refresh the scheme master,
-validate (METRICS.md section 8), upsert, and record everything in one raw.ingest_runs row.
+validate (METRICS.md section 8, v1.1.0, including the 8.4 hold rule), upsert, and record everything in one
+raw.ingest_runs row.
 Re-running the same file changes nothing (rows_loaded 0, rows_unchanged N).
 
 Exit codes: 0 success, 2 held for review (hold rule fired, nothing loaded), non-zero traceback on failure.
@@ -51,17 +52,18 @@ def run(file_path: Path | None = None, url: str = fetch.DAILY_URL, today: date |
 
             counts = load_parsed(conn, run_id, parsed, source="daily", today=today, apply_hold_rule=True)
         except LoadHeld as held:
-            db.finish_run(conn, run_id, "held", held.counts, error=f"held for review: {held.detail}")
+            db.finish_run(conn, run_id, "held", held.counts, error=f"held for review: {held.detail}", notes=held.notes)
             log.error("run %d HELD for review, nothing loaded: %s", run_id, held.detail)
             return EXIT_HELD
         except BaseException as e:
             record_failure(conn, run_id, e)
             log.error("run %d failed: %s", run_id, e)
             raise
-        db.finish_run(conn, run_id, "success", counts.run_counts())
+        db.finish_run(conn, run_id, "success", counts.run_counts(), notes=counts.notes)
         log.info(
-            "run %d success: %s; new quarantine rows %d; schemes inserted %d updated %d",
-            run_id, counts.run_counts(), counts.quarantine_new, counts.schemes_inserted, counts.schemes_updated,
+            "run %d success: %s; new quarantine rows %d; items %s; schemes inserted %d updated %d",
+            run_id, counts.run_counts(), counts.quarantine_new, counts.item_stats, counts.schemes_inserted,
+            counts.schemes_updated,
         )  # fmt: skip
     return 0
 

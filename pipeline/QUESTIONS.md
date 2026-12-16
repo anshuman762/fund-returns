@@ -1,52 +1,43 @@
-# Open questions for the fund expert (METRICS.md section 8, v1.0.0)
+# Questions for the fund expert (METRICS.md section 8): all settled by METRICS.md 1.1.0
 
-The pipeline implements section 8 as written. Where the text left a choice, the interpretation below is what the
-code does today (`pipeline/validate.py`). Please confirm or change `METRICS.md`; the pipeline will follow.
+These were open against version 1.0.0. Version 1.1.0 (approved by the owner on 2026-12-17) settles every one of them.
+The pipeline (`pipeline/validate.py`, `pipeline/load.py`) implements the 1.1.0 text, including the boundary fix:
+a move to NAV / ref ≤ 0.5 or ≥ 2 always fails (§8.3.2), and only 0.5 < Q / S < 2 strictly is confirmed (§8.3.5).
+No question is open. New questions go below this list with the next free number.
 
-## Q1. "The scheme code is not in the scheme master"
+## Q1. "The scheme code is not in the scheme master": settled by §8.2
 
-The scheme master (`ref.scheme`) is refreshed from the same file before validation, so every row with a valid code
-is in the master by the time it is checked. Implemented as: **the row has no usable scheme code** (not a positive
-integer), reason `no_scheme_code`. Should new codes instead be held until a separate master source (for example
-AMFI's scheme list) confirms them?
+It means the row has no usable scheme code (`no_scheme_code`, reviewed by a person). A new positive code is accepted
+and added to the scheme master; the first-NAV check (§8.3.4) guards its first value.
 
-## Q2. Day-on-day limit for category `other`
+## Q2. Day-on-day limit for category `other`: settled by §8.3.1
 
-Section 8 gives limits for equity, hybrid, index (20%), debt (5%) and liquid/money market/overnight (1%). Headings
-that map to none of these (children's and retirement solution-oriented funds, fund of funds, and anything
-unrecognised) get **20% provisionally**. Is 20% right, or should some of these use another limit?
+Fund of funds, solution-oriented (retirement, children's) and unrecognised headings use the 20% limit.
 
-## Q3. "Before the scheme's launch"
+## Q3. "Before the scheme's launch": settled by §8.2
 
-We have no launch-date source yet (`ref.scheme.first_nav_date` is derived from our own data, so it cannot be used to
-reject data). **This check is not applied.** Which source should define the launch date?
+The launch-date check is removed until a launch-date source is loaded. Not applied.
 
-## Q4. Non-numeric NAVs ("N.A.", "-", "#DIV/0!", "#N/A", "B.C.", "1000(Div0.18...)")
+## Q4. Non-numeric NAVs: settled by §8.1
 
-Section 8 says "not a number" is quarantined. The 2006-2008 history has thousands of such rows, and the daily file
-repeats stale rows nightly. Implemented as: **not loaded, counted in `rows_skipped`, and recorded in
-`raw.quarantine` already resolved as `skipped_non_numeric`**, so they are visible but do not enter the daily review
-queue or open GitHub issues. Zero and negative NAVs are quarantined for review (`nav_not_positive`). Confirm?
+Not loaded, counted in `rows_skipped`, recorded in `raw.quarantine` already resolved as `skipped_non_numeric`, never
+sent for review. Zero and negative NAVs stay `nav_not_positive`, reviewed by a person (§8.2).
 
-## Q5. Hold rule on weekends and holidays
+## Q5. Hold rule on weekends and holidays: settled by §8.4
 
-Rule as implemented: count schemes with a NAV on the file's latest date (ignoring future dates) and hold if that is
-more than 10% below the count on the latest earlier date in `ts.nav` (looking back 30 days). Liquid and overnight
-funds publish NAVs for non-business days, so a file whose latest date is a Saturday or Sunday would hold every
-weekend (a few hundred schemes vs about 8,800), and a Monday file compared with Sunday would never hold. Should
-"previous trading day" and "the file's date" ignore dates with only non-business-day NAVs (for example, use the date
-with the most NAVs in the file)? We have no weekend sample yet to measure this.
+Only schemes outside the overnight, liquid and money-market class are counted; the baseline is the median over the 10
+most recent business dates stored in the last 30 days (not applied, with the reason recorded, when there are fewer
+than 5); the file date is the latest date with at least 10% of the baseline; the load is held when there is no such
+date or its count is below 90% of the baseline. Thin dates after the file date are recorded in
+`raw.ingest_runs.notes`.
 
-## Q6. Previous NAV far in the past, and suspicious first NAVs
+## Q6. Previous NAV far in the past, and suspicious first NAVs: settled by §8.3.2 and §8.3.4
 
-The day-on-day check compares with the latest stored NAV before the row's date however old it is (a scheme
-resuming after a long gap can exceed its limit legitimately). A scheme's first NAV has nothing to compare with and is
-loaded: the daily file's `146837` row with NAV `0.0001` on 2019-04-22 loaded for that reason when no earlier
-history was present. Should there be a gap limit (for example compare only within 7 days) or an absolute sanity
-check for first NAVs? Operationally, the backfill should run before the first daily ingest so stale daily rows are
-checked against history.
+Gaps over 7 days scale the limit by √(gap / 7), capped at 50% (§8.3.2). A scheme's first NAV below 1.0000 is
+quarantined as `first_nav_implausible` and never released automatically (§8.3.4). Cascades after one quarantined row
+are settled by §8.3.5 (the next NAV confirms or rejects it).
 
-## Q7. Late rows are not re-checked against later neighbours
+## Q7. Late rows and later neighbours: settled by §8.3.3
 
-When a backfill inserts a NAV before dates already stored, the later stored rows are not re-validated against the
-new neighbour. Acceptable for v1?
+A late or corrected row is checked against both stored neighbours (S and N). Stored rows are never re-checked or
+removed because a late row arrives.

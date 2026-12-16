@@ -8,7 +8,8 @@ a successful run are skipped, so a stopped backfill resumes where it left off. H
 their SHA-256. Stops at the first failed window (exit non-zero); re-run the same command to resume.
 
 --file-dir reads DIR/<window_start>_<window_end>.txt (ISO dates) instead of downloading, for offline testing.
-The whole-load hold rule is a nightly rule and is not applied to history windows.
+The whole-load hold rule (METRICS.md 8.4) is a daily-file rule and is not applied to history windows. Row checks
+(METRICS.md 8.1 to 8.3, v1.1.0) are the same as for the daily file.
 """
 
 from __future__ import annotations
@@ -93,7 +94,10 @@ def run(
                 raise
             db.finish_run(conn, run_id, "success", counts.run_counts())
             done.append((ws, we))
-            log.info("window %d/%d %s..%s run %d success: %s", i, len(plan), ws, we, run_id, counts.run_counts())
+            log.info(
+                "window %d/%d %s..%s run %d success: %s; items %s",
+                i, len(plan), ws, we, run_id, counts.run_counts(), counts.item_stats,
+            )  # fmt: skip
     return 0
 
 
