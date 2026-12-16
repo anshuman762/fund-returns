@@ -277,11 +277,12 @@ For a comparison between a row and a reference NAV `ref` whose dates are `g` cal
 ```
 limit_eff = limit                              if g ≤ 7
 limit_eff = min(limit × √(g / 7), 0.50)        if g > 7
-fails     = |NAV / ref − 1| > limit_eff
+fails     = |NAV / ref − 1| > limit_eff   or   NAV / ref ≤ 0.5   or   NAV / ref ≥ 2
 ```
 
 **[decision]** Reason: price moves grow roughly with the square root of time; 7 days matches the stale limit in §0.3,
-so ordinary weekends and holidays keep the plain limit; the 50% cap means a halving or doubling is always caught.
+so ordinary weekends and holidays keep the plain limit; the 50% cap stops a long gap from loosening the check too
+far; and the last two conditions make a halving or doubling (or anything beyond) always fail, whatever the limit.
 
 **Worked example** (computed with `decimal`, 28 digits):
 
@@ -295,6 +296,14 @@ so ordinary weekends and holidays keep the plain limit; the 50% cap means a halv
 
 A debt scheme resuming after 120 days at 54.5000 against a last NAV of 50.0000 moves +9.00% against a limit of
 20.70%, so it loads.
+
+Boundaries, equity after a 63-day gap (limit_eff 50.00%), last NAV 40.0000:
+
+| NAV | NAV / ref | Change | Result |
+| --- | --- | --- | --- |
+| 20.0000 | 0.5 | −50.00% | fails (exact halving) |
+| 60.0000 | 1.5 | +50.00% | passes (not above the 50% cap, not a doubling) |
+| 80.0000 | 2 | +100.00% | fails (exact doubling) |
 
 #### 8.3.3 Reference NAVs and late rows
 
@@ -333,7 +342,7 @@ When `s` has an open day-change item whose latest row is `Q`, a new row `r` is c
 | r against S | r against Q | Result |
 | --- | --- | --- |
 | passes | fails | Load `r`. Resolve the item `rejected_reverted`: `Q` was a one-off and its rows are never loaded. |
-| fails | passes | If 0.5 ≤ Q / S ≤ 2: load `Q` and `r`, resolve the item `confirmed_by_next_nav` (any earlier rows in the item stay unloaded). Otherwise `r` joins the item, which stays open for a person, marked `extreme_move`. |
+| fails | passes | If 0.5 < Q / S < 2 (strictly): load `Q` and `r`, resolve the item `confirmed_by_next_nav` (any earlier rows in the item stay unloaded). Otherwise `r` joins the item, which stays open for a person, marked `extreme_move`. |
 | passes | passes | Load `r`. The item stays open for a person (ambiguous). `Q` stops being a reference because `r` is now stored after it. |
 | fails | fails | `r` joins the item and becomes its latest row (the new `Q`). |
 
@@ -352,6 +361,9 @@ change, merger) that a person must look at. AMFI can still correct any date late
   `rejected_reverted`.
 - *Unit error (limit 20%).* `S` = 25.5000; the next NAV 255.0000 is quarantined. The next NAV 256.1000 is +0.43%
   against `Q` (passes) and +904.31% against `S` (fails), but Q / S = 10, so it joins the item and waits for a person.
+- *Exact doubling (limit 20%).* `S` = 25.0000; the next NAV 50.0000 (+100.00%) is quarantined. The next NAV 50.1000
+  is +0.20% against `Q` (passes) and +100.40% against `S` (fails), but Q / S = 2 exactly, which is not strictly below
+  2, so it joins the item and waits for a person (`extreme_move`).
 
 #### 8.3.6 One open item per scheme and reason
 
@@ -424,4 +436,4 @@ held.
 | Version | Date | Change | Approved by |
 | --- | --- | --- | --- |
 | 1.0.0 | 2026-12-17 | First rulebook, all [decision] conventions approved | anshuman762 (owner) |
-| 1.1.0 | 2026-12-17 | §8 ingest validation rewritten: hold rule baseline, gap scaling, cascade fix, one item per scheme and reason, first-NAV check, late rows, `other` limit, launch-date check removed, Q1 and Q4 settled, §8.5 trade-offs recorded. No formula changes. | anshuman762 (owner) |
+| 1.1.0 | 2026-12-17 | §8 ingest validation rewritten: hold rule baseline, gap scaling, cascade fix, one item per scheme and reason, first-NAV check, late rows, `other` limit, launch-date check removed, Q1 and Q4 settled, §8.5 trade-offs recorded. No formula changes.<br>Boundary fix (PR #3 review): a move to NAV / ref ≤ 0.5 or ≥ 2 always fails (§8.3.2), and only 0.5 < Q / S < 2 strictly can be confirmed (§8.3.5), as the approved text "a halving or doubling is always caught" intended. | anshuman762 (owner) |
