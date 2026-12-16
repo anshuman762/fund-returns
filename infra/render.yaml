@@ -1,0 +1,37 @@
+# Render Blueprint for fund-returns.
+# Spec: https://render.com/docs/blueprint-spec
+#
+# Secrets are never stored here. Each value marked `sync: false` asks for its value in the Render
+# dashboard the first time the Blueprint is applied. Enter it there by hand.
+# Render only prompts for `sync: false` values when the Blueprint is first created. Values added or
+# changed later must be set by hand in the service's Environment settings.
+#
+# Render reads render.yaml from the repo root by default. This file lives in infra/, so set the
+# Blueprint file path to infra/render.yaml when you create the Blueprint in the dashboard.
+
+services:
+  - type: cron
+    name: fund-returns-daily-ingest
+    runtime: python
+    region: singapore
+    # Smallest paid cron plan (0.5 CPU, 512 MB), and Render's default for cron jobs.
+    plan: 0.5c-512mb
+    # Cron schedules run in UTC. 17:30 UTC is 23:00 IST, after AMFI has published the day's NAVs.
+    schedule: "30 17 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m pipeline.ingest_daily
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+
+# One-off history backfill (run once, by hand, after db/ migrations are applied).
+# This is not a scheduled service. Run it as a one-off Job against the cron service above (Render
+# dashboard > fund-returns-daily-ingest > Jobs, or the Render API/CLI), so it uses the same build and
+# environment variables. Replace <yesterday> with yesterday's date as YYYY-MM-DD:
+#
+#   python -m pipeline.backfill --start 2006-04-01 --end <yesterday> --window-days 30 --sleep 3
+#
+# It is safe to re-run: rows are upserted on (scheme_code, nav_date). If it stops partway, re-run it
+# with --start set to the first window that did not finish (see raw.ingest_runs).
