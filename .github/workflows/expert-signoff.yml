@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -31,10 +33,17 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
       - name: Engine vs expert on the golden set
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           if [ ! -f expert/signoff.py ]; then
-            echo "The expert's calculator does not exist yet. By design, the engine cannot change before it does."
-            exit 1
+            changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+            if grep -q '^engine/' <<< "$changed"; then
+              echo "The expert's calculator does not exist yet. By design, the engine cannot change before it does."
+              exit 1
+            fi
+            echo "No engine change and no expert calculator yet: nothing to compare."
+            exit 0
           fi
           python -m expert.signoff --golden tests/reference/golden_set.csv --out signoff.md
       - name: Fund expert explains the result
