@@ -3,7 +3,6 @@
 -- Idempotent where practical: re-running this file on a database that already has it changes nothing.
 -- Never edit this file once it has been applied anywhere; add db/002_... instead.
 
-BEGIN;
 
 CREATE SCHEMA IF NOT EXISTS raw;
 CREATE SCHEMA IF NOT EXISTS ref;
@@ -120,4 +119,3 @@ CREATE INDEX IF NOT EXISTS nav_date_brin ON ts.nav USING brin (nav_date);
 
 INSERT INTO raw.schema_migrations (version) VALUES ('001') ON CONFLICT (version) DO NOTHING;
 
-COMMIT;

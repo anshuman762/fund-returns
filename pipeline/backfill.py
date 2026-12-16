@@ -23,7 +23,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from pipeline import amfi, db, fetch
-from pipeline.load import error_text, load_parsed, today_ist
+from pipeline.load import load_parsed, record_failure, today_ist
 
 log = logging.getLogger("pipeline.backfill")
 JOB = "history"
@@ -88,7 +88,7 @@ def run(
                     log.warning("window %s..%s: header present but no data rows", ws, we)
                 counts = load_parsed(conn, run_id, parsed, source="history", today=today, apply_hold_rule=False)
             except BaseException as e:
-                db.finish_run(conn, run_id, "failed", error=error_text(e))
+                record_failure(conn, run_id, e)
                 log.error("window %s..%s (run %d) failed: %s. Re-run the same command to resume.", ws, we, run_id, e)
                 raise
             db.finish_run(conn, run_id, "success", counts.run_counts())

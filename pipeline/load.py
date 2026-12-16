@@ -8,6 +8,7 @@ and skipped rows, refresh first/last NAV dates. Any exception rolls everything b
 from __future__ import annotations
 
 import logging
+import sys
 import traceback
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -31,6 +32,19 @@ def error_text(e: BaseException) -> str:
     """Error message plus the last lines of the traceback, for raw.ingest_runs.error."""
     tail = "".join(traceback.format_exception(e)[-3:])
     return f"{type(e).__name__}: {e}\n{tail}"
+
+
+def record_failure(conn: psycopg.Connection, run_id: int, original: BaseException) -> None:
+    """Mark the run failed. Never raises: if recording fails too (for example the connection dropped), the
+    secondary error goes to stderr so the caller can re-raise the original exception unmasked."""
+    try:
+        db.finish_run(conn, run_id, "failed", error=error_text(original))
+    except BaseException as secondary:  # noqa: BLE001 - must not mask the original error
+        print(
+            f"could not record run {run_id} as failed ({type(secondary).__name__}: {secondary}); "
+            f"original error follows: {type(original).__name__}: {original}",
+            file=sys.stderr,
+        )
 
 
 def file_latest_date(parsed: ParseResult, today: date) -> date | None:

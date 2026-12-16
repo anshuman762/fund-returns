@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 
 from pipeline import amfi, db, fetch
-from pipeline.load import LoadHeld, error_text, file_latest_date, load_parsed, today_ist
+from pipeline.load import LoadHeld, file_latest_date, load_parsed, record_failure, today_ist
 
 log = logging.getLogger("pipeline.ingest_daily")
 JOB = "daily"
@@ -55,7 +55,7 @@ def run(file_path: Path | None = None, url: str = fetch.DAILY_URL, today: date |
             log.error("run %d HELD for review, nothing loaded: %s", run_id, held.detail)
             return EXIT_HELD
         except BaseException as e:
-            db.finish_run(conn, run_id, "failed", error=error_text(e))
+            record_failure(conn, run_id, e)
             log.error("run %d failed: %s", run_id, e)
             raise
         db.finish_run(conn, run_id, "success", counts.run_counts())
