@@ -1,0 +1,23 @@
+Scheme Code;Scheme Name;Plan;Option;ISIN Div Payout/ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Date
+
+Open Ended Schemes ( Income )
+
+
+ABN  AMRO Mutual Fund
+102652;ABN AMRO  Monthly Income Plan;;;;;11.7436;03-Apr-2006
+102652;ABN AMRO  Monthly Income Plan;;;;;11.738;04-Apr-2006
+102653;ABN AMRO  Monthly Income Plan;;;;;10.5045;03-Apr-2006
+102653;ABN AMRO  Monthly Income Plan;;;;;10.4995;04-Apr-2006
+102259;HSBC MIP - Regular Plan;;;INF336L01040;;11.5277;03-Apr-2006
+102259;HSBC MIP - Regular Plan;;;INF336L01040;;11.5291;04-Apr-2006
+
+ICICI Prudential Mutual Fund
+103062;ICICI Prudential Blended Plan B;;;INF109K01EA1;INF109K01AQ5;10.2518;03-Apr-2006
+103062;ICICI Prudential Blended Plan B;;;INF109K01EA1;INF109K01AQ5;10.2548;04-Apr-2006
+103063;ICICI Prudential Blended Plan B;;;INF109K01AS1;;#DIV/0!;03-Apr-2006
+103063;ICICI Prudential Blended Plan B;;;INF109K01AS1;;#DIV/0!;04-Apr-2006
+Canara Robeco Mutual Fund
+103273;CAN D MAT;;;;;B.C.;03-Apr-2006
+101948;GFRF (Dividend - Weekly);;;;;10.0709;03-Apr-2006
+102680;ICICI Prudential FMP-Quarterly -Series 26;;;;;#N/A;03-Apr-2006
+102842;HSBC Floating Rate Fund - Short Term Plan;;;;;-;03-Apr-2006

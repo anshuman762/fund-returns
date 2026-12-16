@@ -1,0 +1,14 @@
+Scheme Code;Scheme Name;Plan;Option;ISIN Div Payout/ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Date
+
+Open Ended Schemes ( Equity Scheme - Multi Cap Fund )
+
+
+Aditya Birla Sun Life Mutual Fund
+148921;Aditya Birla Sun Life Multi-Cap Fund;Direct Plan;GROWTH;INF209KB1Y49;;23.60;01-Dec-2026
+148921;Aditya Birla Sun Life Multi-Cap Fund;Direct Plan;GROWTH;INF209KB1Y49;;23.46;02-Dec-2026
+148920;Aditya Birla Sun Life Multi-Cap Fund;Direct Plan;IDCW Payout;INF209KB1Y56;;19.42;01-Dec-2026
+148920;Aditya Birla Sun Life Multi-Cap Fund;Direct Plan;IDCW Payout;INF209KB1Y56;;19.30;02-Dec-2026
+148918;Aditya Birla Sun Life Multi-Cap Fund;Regular Plan;GROWTH;INF209KB1Y23;;21.92;01-Dec-2026
+148918;Aditya Birla Sun Life Multi-Cap Fund;Regular Plan;GROWTH;INF209KB1Y23;;21.79;02-Dec-2026
+148919;Aditya Birla Sun Life Multi-Cap Fund;Regular Plan;IDCW Payout;INF209KB1Y31;;18.04;01-Dec-2026
+148919;Aditya Birla Sun Life Multi-Cap Fund;Regular Plan;IDCW Payout;INF209KB1Y31;;17.94;02-Dec-2026
