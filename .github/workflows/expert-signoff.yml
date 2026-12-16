@@ -1,0 +1,51 @@
+name: Expert sign-off
+
+# Required check for any change to the engine or the rulebook.
+# Step 1 is deterministic: engine vs the expert's independent calculator on the golden set.
+# Step 2 is the fund-expert agent explaining the result on the pull request. Only step 1 decides pass or fail.
+
+on:
+  pull_request:
+    paths:
+      - "engine/**"
+      - "METRICS.md"
+      - "expert/**"
+      - "tests/reference/**"
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  signoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
+      - name: Engine vs expert on the golden set
+        run: |
+          if [ ! -f expert/signoff.py ]; then
+            echo "The expert's calculator does not exist yet. By design, the engine cannot change before it does."
+            exit 1
+          fi
+          python -m expert.signoff --golden tests/reference/golden_set.csv --out signoff.md
+      - name: Fund expert explains the result
+        if: always()
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Act as the fund-expert agent defined in .claude/agents/fund-expert.md.
+            Read signoff.md (if present), the pull request diff and METRICS.md.
+            Post one comment on pull request #${{ github.event.pull_request.number }} with a plain-language verdict:
+            PASS, or BLOCK with the scheme, date, both values and the rulebook section for each failure.
+            Do not change any files. Do not state any number that is not in signoff.md.
+          claude_args: '--max-turns 8 --allowedTools "Read,Grep,Glob,Bash(gh pr comment:*),Bash(gh pr diff:*)"'

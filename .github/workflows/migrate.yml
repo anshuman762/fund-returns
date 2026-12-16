@@ -1,0 +1,39 @@
+name: Migrate production database
+
+# Runs numbered SQL files in db/ against production, in order, skipping ones already applied.
+# The `production` environment must be set in GitHub to require the owner's approval,
+# so nothing runs until the owner clicks Approve.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type the file to run, for example "yes, run db/003"'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check the confirmation text
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          printf '%s' "$CONFIRM" | grep -Eq '^yes, run db/[0-9]{3}$' \
+            || { echo 'Type exactly: yes, run db/NNN'; exit 1; }
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Apply pending migrations up to the confirmed file
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          pip install "psycopg[binary]>=3.2"
+          python scripts/migrate.py --until "${CONFIRM#yes, run }"

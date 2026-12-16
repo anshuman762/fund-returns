@@ -1,0 +1,15 @@
+[project]
+name = "fund-returns"
+version = "0.1.0"
+description = "Indian mutual fund returns, computed nightly from AMFI data and proved against AMFI and an independent expert calculation."
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

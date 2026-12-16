@@ -1,0 +1,12 @@
+{
+  "_comment": "Which repo paths each agent may edit. Paths are relative to the repo root; a trailing slash means the whole folder. The main session (no agent_type) is the lead. Any agent not listed may not edit files inside the repo.",
+  "lead": ["CLAUDE.md", "README.md", "docs/ARCHITECTURE.md", "docs/decisions/", ".claude/agents/", ".claude/hooks/", ".claude/settings.json", ".claude/skills/amfi-data/", ".claude/skills/mf-returns-math/", ".claude/skills/reconciliation/", ".claude/skills/runbooks/"],
+  "fund-expert": ["METRICS.md", "expert/", "tests/reference/", ".claude/skills/indian-mf-conventions/"],
+  "quant-agent": ["engine/"],
+  "data-agent": ["pipeline/", "db/"],
+  "app-agent": ["api/", "web/"],
+  "ops-agent": [".github/", "infra/", "docs/runbooks/", "scripts/", "pyproject.toml", "requirements.txt", "requirements-dev.txt"],
+  "qa-agent": ["tests/unit/", "tests/property/", "tests/integration/", "tests/conftest.py"],
+  "reviewer": [],
+  "reporter": []
+}

@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+data/raw/
+*.xlsx
+node_modules/
+.next/
+signoff.md

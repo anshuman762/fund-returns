@@ -1,0 +1,10 @@
+# Changes to these paths need the owner's review on GitHub, whatever the agents say.
+# Replace @anshuman762 if your GitHub username differs.
+
+/METRICS.md          @anshuman762
+/engine/             @anshuman762
+/expert/             @anshuman762
+/tests/reference/    @anshuman762
+/db/                 @anshuman762
+/.github/            @anshuman762
+/.claude/            @anshuman762

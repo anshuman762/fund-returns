@@ -1,0 +1,5 @@
+pandas>=2.2
+numpy>=2.0
+pytest>=8.0
+hypothesis>=6.100
+ruff>=0.6
