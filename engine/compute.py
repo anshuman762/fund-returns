@@ -72,10 +72,17 @@ def format_rows(frame: pd.DataFrame, run_id: str) -> Iterator[list[str]]:
 
 
 class Writer:
-    """CSV writer for engine output rows (stdout when no path is given)."""
+    """CSV writer for engine output rows (stdout when no path is given).
+
+    A file is written to ``<path>.tmp`` in the same directory and renamed onto ``path`` (``os.replace``, atomic) only
+    when the run succeeds, so a failed run never leaves a truncated CSV that looks complete. Use as a context
+    manager: leaving the block normally commits, leaving it with an exception removes the temporary file.
+    """
 
     def __init__(self, path: Path | None) -> None:
-        self._file = path.open("w", newline="", encoding="utf-8") if path else sys.stdout
+        self._path = path
+        self._tmp = path.with_name(path.name + ".tmp") if path else None
+        self._file = self._tmp.open("w", newline="", encoding="utf-8") if self._tmp else sys.stdout
         self._csv = csv.writer(self._file, lineterminator="\n")
         self._csv.writerow(OUTPUT_COLUMNS)
         self.rows = 0
@@ -85,9 +92,29 @@ class Writer:
             self._csv.writerow(row)
             self.rows += 1
 
-    def close(self) -> None:
-        if self._file is not sys.stdout:
-            self._file.close()
+    def commit(self) -> None:
+        """Finish the output: close the temporary file and atomically move it onto the output path."""
+        if self._tmp is None:
+            self._file.flush()
+            return
+        self._file.close()
+        os.replace(self._tmp, self._path)
+
+    def abort(self) -> None:
+        """Discard the output: close and remove the temporary file. The output path is left untouched."""
+        if self._tmp is None:
+            return
+        self._file.close()
+        self._tmp.unlink(missing_ok=True)
+
+    def __enter__(self) -> Writer:
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        if exc_type is None:
+            self.commit()
+        else:
+            self.abort()
 
 
 def chunks(items: Sequence[int], size: int) -> Iterator[Sequence[int]]:
@@ -193,11 +220,16 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         panels = db_panels(url, args.as_of, args.schemes, args.chunk)
 
-    writer = Writer(args.out)
     try:
-        stats = run(panels, args.as_of, writer, args.run_id, args.metrics, args.fixed_as_of)
-    finally:
-        writer.close()
+        with Writer(args.out) as writer:
+            stats = run(panels, args.as_of, writer, args.run_id, args.metrics, args.fixed_as_of)
+    except Exception as exc:
+        print(
+            f"engine.compute: run {args.run_id} FAILED (as of {args.as_of.isoformat()}, METRICS.md {METRICS_VERSION}): "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        raise
     print(
         f"engine.compute: {stats['schemes']} schemes, {stats['nav_rows']} NAV rows, {stats['rows']} metric rows; "
         f"read {stats['read_s']:.1f}s, compute {stats['compute_s']:.1f}s, write {stats['write_s']:.1f}s "

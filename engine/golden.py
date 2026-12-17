@@ -58,11 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--all-metrics", action="store_true", help="every core metric for each golden scheme and date")
     args = p.parse_args(argv)
     frame = golden_outputs(args.golden, args.all_metrics)
-    writer = Writer(args.out)
-    try:
+    with Writer(args.out) as writer:
         writer.write(frame, args.run_id)
-    finally:
-        writer.close()
     print(f"engine.golden: {writer.rows} rows", file=sys.stderr)
     return 0
 
