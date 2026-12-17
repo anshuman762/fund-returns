@@ -1,6 +1,20 @@
 # METRICS.md: the formula rulebook
 
-**Version:** 1.1.0 · **Owner:** fund-expert agent · **Status:** approved by owner on 2026-12-17
+**Version:** 1.2.0 · **Owner:** fund-expert agent · **Status:** draft, awaiting the owner's approval (1.1.0 was
+approved on 2026-12-17)
+
+### Changes in 1.2.0
+
+Only §8.3 changes. No formula, worked example or engine-vs-expert tolerance in §0 to §7 changes. MINOR, not PATCH,
+because it changes which rows are stored (see "Versioning" below).
+
+- **Later reference within 7 days (§8.3.3):** a stored NAV dated after a row is a reference (`N`) only when it is at
+  most 7 calendar days after the row. On 2026-12-17 a daily file was loaded before the history backfill, and 1.1.0
+  compared 2006 rows with the stored NAV of 2026-12-16, so almost every history row of 559 schemes failed.
+- **Older than everything stored (§8.3.3):** a row with no stored NAV before it and none within 7 days after it is
+  checked as a first NAV (§8.3.4), even though later NAVs are stored. Stored NAVs are still never re-checked.
+- **Re-check (§8.3.7):** rows held under 1.1.0 because of such a distant reference are decided again once under
+  1.2.0; rows that pass load and are resolved `recheck_passed`.
 
 ### Changes in 1.1.0
 
@@ -310,12 +324,18 @@ Boundaries, equity after a 63-day gap (limit_eff 50.00%), last NAV 40.0000:
 For a row of scheme `s` dated `d`:
 
 - `S` = the latest stored NAV of `s` dated before `d`.
-- `N` = the earliest stored NAV of `s` dated after `d`. This exists only for backfilled or late rows.
+- `N` = the earliest stored NAV of `s` dated after `d`, **only if it is dated at most 7 calendar days after `d`**.
+  A stored NAV further after `d` is not a reference. `N` exists only for late rows, AMFI corrections, and the last
+  rows of a backfill that reaches dates already stored.
 - `Q` = the latest row of `s`'s open `day_change_exceeds_limit` item, if that row is dated after `S` and before `d`.
+
+A stored NAV dated after `d` is used only as `N`; every other reference is dated before `d`.
 
 Rules:
 
-1. No `S`, no `N` and no `Q`: this is the scheme's first NAV; apply §8.3.4.
+1. No `S`, no `N` and no `Q`: treat the row as the scheme's first NAV and apply §8.3.4. This includes a row dated
+   before every stored NAV of `s` when the earliest of them is more than 7 days after `d` (history loaded after newer
+   data).
 2. `N` exists (a late row, or AMFI's corrected value for a date already stored): the row loads if it passes against
    `S` (when `S` exists) and against `N`; otherwise it is quarantined as `day_change_exceeds_limit`. `Q` is not used.
 3. Otherwise, with no `Q`: the row loads if it passes against `S`; otherwise it is quarantined as
@@ -325,6 +345,20 @@ Rules:
 Stored rows are never re-checked or removed because a late row arrives. **[decision]** Reason: what is stored must
 not depend on the order files were loaded in; a stored NAV changes only through an AMFI correction or a person's
 resolution.
+
+**The 7-day bound on `N` (new in 1.2.0).** **[decision]** Reason: §8.3 compares neighbouring NAVs. When history is
+loaded after newer data, the earliest stored NAV after a history row can be years later, and no limit can tell an
+error from years of genuine growth; the §8.3.2 cap of 50% made almost every such row fail. The 7 days are the same
+as in §0.3 and §8.3.2. The backfill loads in date order, so each history row is still checked against the row before
+it (`S`), and its last rows before the stored data are checked against `N`. Trade-offs: a late row in a hole longer
+than 7 days is checked against `S` only; and the pair at the join is checked once, from the late row's side, which
+is not exactly symmetric (a stored NAV 25.00% above the row before it fails a 20% limit in date order, while the
+same pair seen from the late row is −20.00% and passes).
+
+**Worked example** (computed with `decimal`, 28 digits): on 2026-12-17 only the 2026-12-16 NAV 6525.7655 of a debt
+scheme was stored when its history row for 2006-04-01, 15.7196, arrived. Under 1.1.0 the row was −99.76% against
+`N` over 7,564 days, failed the 50% cap and was quarantined. Under 1.2.0 that stored NAV is not `N`, there is no `S`
+and no `Q`, so the row is a first NAV (§8.3.4): 15.7196 is not below 1.0000, and it loads.
 
 #### 8.3.4 First NAV
 
@@ -374,7 +408,27 @@ distinct line, as in 1.0.0. **[decision]** Reason: one problem should produce on
 
 Items that need a person: `nav_not_positive`, `future_date`, `no_scheme_code`, `first_nav_implausible`, the storage
 guards in §8.2, and day-change items marked `extreme_move` or left open as ambiguous (§8.3.5). Every other outcome
-above resolves automatically and is recorded with its resolution code.
+in §8.3 resolves automatically and is recorded with its resolution code.
+
+#### 8.3.7 Re-check of rows held by a distant `N` under 1.1.0 (one-off)
+
+Under 1.1.0, `N` had no 7-day bound. A `day_change_exceeds_limit` row whose recorded check used an `N` more than 7
+days after the row, and which is still open or was closed automatically (not by a person), is decided again once
+under 1.2.0:
+
+1. Per scheme, these rows are decided in date order by §8.3.3 to §8.3.5 against the NAVs stored at the time of the
+   re-check, as if they arrived then. Each decision counts before the next row: a row that loads becomes `S`; a row
+   that fails becomes the item's latest row (`Q`). A row not yet re-decided is never `Q`.
+2. A row that loads is resolved `recheck_passed` (automatic).
+3. A row that fails again as `day_change_exceeds_limit` stays open in the scheme's item, and from then on follows
+   the normal rules (§8.3.5, §8.3.6). A row that is now a first NAV below 1.0000 is recorded as
+   `first_nav_implausible` (§8.3.4), and its day-change record is closed `recheck_requeued` (automatic).
+4. Rows that loaded under 1.1.0 are stored rows and are not re-checked (§8.3.3). An item is closed `recheck_passed`
+   only when all its rows loaded; an item that still has an open row stays open.
+
+**[decision]** Reason: the rows were held by a rule since corrected, not by their own values; deciding them again in
+date order gives the result the backfill would have given under 1.2.0, and keeps the confirm-or-reject logic of
+§8.3.5 for any genuine jump among them.
 
 ### 8.4 Whole-load hold rule (daily file only)
 
@@ -437,3 +491,4 @@ held.
 | --- | --- | --- | --- |
 | 1.0.0 | 2026-12-17 | First rulebook, all [decision] conventions approved | anshuman762 (owner) |
 | 1.1.0 | 2026-12-17 | §8 ingest validation rewritten: hold rule baseline, gap scaling, cascade fix, one item per scheme and reason, first-NAV check, late rows, `other` limit, launch-date check removed, Q1 and Q4 settled, §8.5 trade-offs recorded. No formula changes.<br>Boundary fix (PR #3 review): a move to NAV / ref ≤ 0.5 or ≥ 2 always fails (§8.3.2), and only 0.5 < Q / S < 2 strictly can be confirmed (§8.3.5), as the approved text "a halving or doubling is always caught" intended. | anshuman762 (owner) |
+| 1.2.0 | 2026-12-17 | §8.3.3: a stored NAV after a row is a reference (`N`) only within 7 calendar days; a row older than everything stored, with no stored NAV within 7 days after it, is checked as a first NAV. §8.3.7: one-off re-check of rows held under 1.1.0 by a distant `N` (`recheck_passed`, `recheck_requeued`). Cause: production incident of 2026-12-17 (history backfill compared with a 2026-12-16 NAV). No formula changes. | draft, awaiting owner |
