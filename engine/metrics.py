@@ -10,7 +10,7 @@ Two entry points share one implementation:
 No database, network or file access in this module. Arithmetic is float64 (METRICS.md §0.5); results are fractions
 (0.125 for 12.50%), never rounded here (rounding is for display only, §0.5).
 
-Readings settled by the owner on 2026-12-17 (to appear in METRICS.md 1.2.1) are marked **[owner 2026-12-17]**.
+Readings settled by the owner on 2026-12-17 (METRICS.md 1.2.1 and 1.3.0) are marked **[owner 2026-12-17]**.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 #: The METRICS.md version these formulas implement. Stored on every output row.
-METRICS_VERSION = "1.2.1"
+METRICS_VERSION = "1.3.0"
 
 #: METRICS.md §0.3 rule 3: a NAV more than this many calendar days before the date asked for is stale.
 STALE_DAYS = 7
@@ -46,6 +46,11 @@ INSUFFICIENT_HISTORY = "insufficient_history"
 NO_NAV_ON_OR_AFTER = "no_nav_on_or_after"
 #: §4 step 5: the net present value has the same sign at both ends of the bracket, so no root is bracketed.
 XIRR_NO_ROOT = "xirr_no_root_in_bracket"
+#: §4 (1.3.0): an instalment buys more than STALE_DAYS calendar days after its scheduled day **[owner 2026-12-17]**.
+STALE_INSTALMENT = "stale_instalment"
+#: §4 (1.3.0): every cash flow falls on one date, so no rate solves step 4; detected before solving
+#: **[owner 2026-12-17]**.
+XIRR_UNDEFINED_SINGLE_DATE = "xirr_undefined_single_date"
 
 #: §1 periods: ("days", n) or ("months", n). 1 week = 7 calendar days **[owner 2026-12-17]**.
 ABSOLUTE_PERIODS: dict[str, tuple[str, int]] = {
@@ -332,8 +337,9 @@ def xirr_matrix(years: np.ndarray, cashflows: np.ndarray) -> np.ndarray:
     hit_lo, hit_hi = f_lo == 0, (f_hi == 0) & (f_lo != 0)
     result[hit_lo], result[hit_hi] = float(XIRR_LOW), float(XIRR_HIGH)
     done |= hit_lo | hit_hi | ((f_lo > 0) == (f_hi > 0))
-    # Every cash flow on d₀ (e.g. all instalments bought at as_of after a long gap in NAVs): the NPV does not depend
-    # on r, so no single rate solves step 4, whatever float rounding does to the sum. Open question for the expert.
+    # Every cash flow on d₀: the NPV does not depend on r, so no single rate solves step 4, whatever float rounding
+    # does to the sum. :func:`_sip` reports this case as ``xirr_undefined_single_date`` before calling here (§4, 1.3.0);
+    # this guard keeps :func:`xirr` on arbitrary cash flows from returning a meaningless rate.
     one_date = ~np.any((years != 0) & (cashflows != 0), axis=1)
     result[one_date] = np.nan
     done |= one_date
@@ -396,9 +402,15 @@ def _sip(panel: NavPanel, pos: np.ndarray, as_of: np.ndarray, metric: str) -> di
     - The scheme must have a NAV on or before ``as_of − N years``; a younger scheme is null with
       ``insufficient_history`` **[owner 2026-12-17]**.
     - Final NAV: the lookup rule on as_of (§0.3); a null there gives its reason.
-    - Each instalment buys at the NAV on its scheduled day or, if none, at the next NAV date, with no staleness
-      limit **[owner 2026-12-17]**. If that next NAV is after as_of (only when as_of has no NAV), the result is null
-      ``no_nav_on_or_after``.
+    - Each instalment buys at the NAV on its scheduled day or, if none, at the next NAV date. If that next NAV is
+      after as_of (only when as_of has no NAV), the result is null ``no_nav_on_or_after``.
+    - If any instalment buys more than 7 calendar days after its scheduled day, the result is null
+      ``stale_instalment``; exactly 7 days late still counts (1.3.0, reverses 1.2.1's "no limit")
+      **[owner 2026-12-17]**.
+    - If every cash flow falls on one date, the result is null ``xirr_undefined_single_date``, detected before
+      solving (1.3.0) **[owner 2026-12-17]**.
+    - Null reasons are checked in this order (1.3.0): insufficient_history (or the as_of lookup's own reason),
+      no_nav_on_or_after, stale_instalment, xirr_undefined_single_date, then the solve (xirr_no_root_in_bracket).
     - Units = 10,000 / NAV at full precision (step 1); V = Σ units × NAV(as_of) (step 2).
     - Cash flows: −10,000 on the NAV date each instalment bought at **[owner 2026-12-17]**, +V on as_of (step 3).
     - XIRR by :func:`xirr_matrix` (steps 4 and 5); also total invested, final value and gain (step 6).
@@ -421,6 +433,16 @@ def _sip(panel: NavPanel, pos: np.ndarray, as_of: np.ndarray, metric: str) -> di
     missing = ~null & (real & ((fwd < 0) | (bought_day > as_of[:, None]))).any(axis=1)
     reason[missing] = NO_NAV_ON_OR_AFTER
     null |= missing
+
+    late = ~null & (real & (bought_day - sched > STALE_DAYS)).any(axis=1)
+    reason[late] = STALE_INSTALMENT
+    null |= late
+
+    # Every instalment bought on or before as_of (checked above) and the final flow is on as_of, so all cash flows
+    # share one date exactly when the earliest instalment (the first) buys on as_of.
+    single = ~null & (bought_day[:, 0] == as_of)  # the first instalment is always real
+    reason[single] = XIRR_UNDEFINED_SINGLE_DATE
+    null |= single
 
     idx = np.flatnonzero(~null)
     if len(idx):
@@ -500,7 +522,10 @@ def compute_many(
         frames.append(frame)
     if not frames:
         return pd.DataFrame(columns=["scheme_code", "metric", "as_of", "value", "reason"])
-    return pd.concat(frames, ignore_index=True)
+    out = pd.concat(frames, ignore_index=True)
+    # A null reason is always None, never NaN (pandas may turn an all-None object column into NaN).
+    out["reason"] = out["reason"].astype(object).where(out["reason"].notna(), None)
+    return out
 
 
 # ----------------------------------------------------------------------------------------------------------------------
