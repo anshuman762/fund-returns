@@ -7,6 +7,11 @@ rows that pass into `ts.nav` on `(scheme_code, nav_date)`. Each run writes one r
 
 Exit codes: 0 success, 2 held (nothing loaded), anything else is a failure with a traceback.
 
+The same cron then runs `python -m pipeline.amfi_performance` (AMFI's published returns, `job = 'amfi_performance'`).
+The two run independently: a failed or held NAV ingest does not stop it, and the other way round. The cron shows as
+failed if **either** job failed, so always check which `job` failed in `raw.ingest_runs` before acting. That job has
+its own runbook: `amfi-performance.md`.
+
 ## Before anything else: the database role
 
 Row level security is on for every table in `raw`, `ref` and `ts` (db/002), with **no policies**. Only the table
