@@ -187,10 +187,57 @@ def test_rejects_float_navs():
 # --- sign-off ----------------------------------------------------------------------------------------------------
 
 
+def _engine_golden_outputs(tmp_path: Path) -> Path:
+    """Run ``python -m engine.golden`` in a separate process (this file never imports engine/) into a temp CSV."""
+    import subprocess
+    import sys
+
+    out = tmp_path / "engine_outputs.csv"
+    subprocess.run(
+        [sys.executable, "-m", "engine.golden", "--golden", str(REF / "golden_set.csv"), "--out", str(out)],
+        cwd=REF.parents[1],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return out
+
+
+def _report_rows(text: str) -> list[list[str]]:
+    rows = []
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 10 and cells[0] in ("PASS", "FAIL"):
+            rows.append(cells)
+    return rows
+
+
 def test_signoff_self_check_passes(tmp_path):
+    """Fixture self-check plus engine vs expert on every golden case: all PASS at relative 1e-7."""
+    engine_csv = _engine_golden_outputs(tmp_path)
     out = tmp_path / "signoff.md"
-    assert signoff.main(["--golden", str(REF / "golden_set.csv"), "--out", str(out)]) == 0
-    assert "**Result: PASS**" in out.read_text(encoding="utf-8")
+    argv = ["--golden", str(REF / "golden_set.csv"), "--engine", str(engine_csv), "--out", str(out)]
+    assert signoff.main(argv) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "**Result: PASS**" in text
+
+    rows = _report_rows(text)
+    assert rows and all(r[0] == "PASS" for r in rows), [r for r in rows if r[0] != "PASS"]
+    golden = {c["id"]: (str(c["scheme_code"]), c["metric"], c["as_of"]) for c in CASES if c["kind"] == "metric"}
+    self_checked = {r[2] for r in rows if r[1] == "golden"}
+    engine_checked = {(r[3], r[4], r[5]) for r in rows if r[1] == "engine"}
+    assert self_checked == set(golden)
+    missing = {cid for cid, key in golden.items() if key not in engine_checked}
+    assert not missing, f"no engine PASS row for golden cases {sorted(missing)}"
+
+
+def test_signoff_refuses_without_engine_outputs(tmp_path):
+    """Once engine/ exists, the golden self-check alone must not pass: the engine comparison is required."""
+    if not (REF.parents[1] / "engine").exists():
+        pytest.skip("engine/ does not exist yet")
+    out = tmp_path / "signoff.md"
+    assert signoff.main(["--golden", str(REF / "golden_set.csv"), "--out", str(out)]) == 1
+    assert "**Result: FAIL**" in out.read_text(encoding="utf-8")
 
 
 def _engine_csv(tmp_path: Path, rows: list[tuple]) -> Path:
