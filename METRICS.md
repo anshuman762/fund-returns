@@ -1,6 +1,20 @@
 # METRICS.md: the formula rulebook
 
-**Version:** 1.2.0 · **Owner:** fund-expert agent · **Status:** approved by owner on 2026-12-17
+**Version:** 1.2.1 · **Owner:** fund-expert agent · **Status:** approved by owner on 2026-12-17
+
+### Changes in 1.2.1
+
+PATCH: wording only. Seven points the text of 1.2.0 left open are written down, each as the reading the expert
+calculator (`expert/calc.py`) already followed, so no computed number and no worked example changes. All seven are
+**[decision]**, owner-approved 2026-12-17.
+
+- **1 week (§0.4):** 7 calendar days, then the lookup rule (§0.3).
+- **No NAV on the as-of date (§0.2, §7):** the end NAV uses the lookup rule; the period start is still offset from
+  the as-of date.
+- **Zero expert value (§0.5):** passes only an engine value of exactly 0.
+- **SIP (§4):** no staleness limit on "the next NAV date"; a scheduled day equal to `as_of` is an instalment; a
+  scheme younger than the SIP period gives `null` with `insufficient_history`; each instalment's cash flow is dated
+  on the NAV date it buys at.
 
 ### Changes in 1.2.0
 
@@ -46,7 +60,8 @@ Every computed metric row stores the version that produced it. A change to §8 t
 **[decision]** (it changes which rows are stored, not how any metric is computed).
 
 Rows marked **[decision]** are conventions the fund expert proposed. The owner approved those in §0 to §7 in version
-1.0.0, and they remain subject to testing by the AMFI reconciliation. The owner approved the §8 rules new in 1.1.0 and in 1.2.0 on 2026-12-17.
+1.0.0, and they remain subject to testing by the AMFI reconciliation. The owner approved the §8 rules new in 1.1.0
+and in 1.2.0 on 2026-12-17, and the §0, §4 and §7 points new in 1.2.1 on 2026-12-17.
 
 ---
 
@@ -64,6 +79,10 @@ Rows marked **[decision]** are conventions the fund expert proposed. The owner a
 
 - `as_of` = the latest date with a validated NAV for that scheme.
 - All trailing periods end on `as_of`.
+- **A date with no NAV.** When a calculation is run for a date that has no NAV for the scheme (for example AMFI's
+  stated date in a reconciliation, §7), that date is still `as_of`: the end NAV is found with the lookup rule
+  (§0.3), and the period start is still offset from `as_of` itself (§0.4), not from the end NAV date found.
+  **[decision]** owner-approved 2026-12-17.
 
 ### 0.3 Finding the NAV for a date (the lookup rule)
 
@@ -81,18 +100,23 @@ When a calculation needs the NAV on date `d`:
 Periods are calendar offsets, not row counts: `start = as_of − N months` or `as_of − N years`, using the same day of
 month, clipped to month end (31 March − 1 month = 28 or 29 February).
 
+**1 week** is 7 calendar days: `start = as_of − 7 days`, then the lookup rule (§0.3). **[decision]**
+owner-approved 2026-12-17.
+
 ### 0.5 Precision and rounding
 
 - Inputs: NAVs exactly as published (AMFI text, parsed as decimal).
 - Engine: float64. Expert: `decimal`, 28 significant digits.
-- Engine vs expert tolerance: relative difference ≤ 1e-7.
+- Engine vs expert tolerance: relative difference ≤ 1e-7, that is `|engine − expert| / |expert| ≤ 1e-7`.
+- **An expert value of exactly 0** (for example a flat NAV series): the relative difference is undefined, so it
+  passes only an engine value of exactly 0. **[decision]** owner-approved 2026-12-17.
 - Display: percentages rounded to 2 decimals, **half-up**. Rounding happens only at display.
 
 ---
 
 ## 1. Absolute return (periods under one year)
 
-Used for 1 week, 1 month, 3 months and 6 months.
+Used for 1 week (7 calendar days, §0.4), 1 month, 3 months and 6 months.
 
 ```
 absolute_return = NAV(end) / NAV(start) − 1
@@ -163,8 +187,15 @@ Simulates a fixed monthly investment.
 - Amount: ₹10,000 per instalment.
 - Day: the **1st of each month**. If there is no NAV that day, the instalment buys at the **next** NAV date
   (the investor's money is invested on the next business day). **[decision]**
+  - There is no staleness limit on that next NAV date: the instalment buys at the next NAV however many days later
+    it is (the 7-day limit of §0.3 is for looking back, not forward). **[decision]** owner-approved 2026-12-17.
 - Period: 1, 3, 5 and 10 years ending on `as_of`; the first instalment is on the first scheduled day on or after
   `as_of − N years`.
+  - Both ends are inclusive: a scheduled day equal to `as_of` is an instalment. So a 1-year SIP has 13 instalments
+    when `as_of` is the 1st of a month and 12 otherwise. **[decision]** owner-approved 2026-12-17.
+  - **Scheme younger than the period:** if the scheme has no NAV on or before `as_of − N years`, the result is
+    `null` with reason `insufficient_history`, as for CAGR (§2). No shorter SIP is substituted. **[decision]**
+    owner-approved 2026-12-17.
 - Excluded in v1: stamp duty, exit load, tax, and the gap between order date and allotment date. **[decision]**
 
 **Steps**
@@ -172,7 +203,9 @@ Simulates a fixed monthly investment.
 1. For each instalment `i` on date `dᵢ` at NAV `nᵢ`: units `uᵢ = amount / nᵢ` (full precision, no unit rounding in
    v1 **[decision]**).
 2. Final value `V = (Σ uᵢ) × NAV(as_of)`.
-3. Cash flows: `−amount` on each `dᵢ`, `+V` on `as_of`.
+3. Cash flows: `−amount` on each `dᵢ`, `+V` on `as_of`. `dᵢ` is the **NAV date the instalment buys at** (the day
+   the money is invested), not its scheduled day; the two differ when the scheduled day has no NAV. Two scheduled
+   days that buy at the same NAV date stay two separate cash flows. **[decision]** owner-approved 2026-12-17.
 4. XIRR is the rate `r` that solves
 
 ```
@@ -226,7 +259,8 @@ the date NAV reached 125.
 
 - Source: AMFI's published fund performance data (returns by scheme and period).
 - Compared: 1-, 3-, 5- and 10-year returns, plan by plan, on AMFI's stated as-of date. Our figure is recomputed on
-  that same date for the comparison.
+  that same date for the comparison. If that date has no NAV for the scheme, the end NAV uses the lookup rule (§0.3)
+  and the start is still offset from AMFI's date (§0.2). **[decision]** owner-approved 2026-12-17.
 - Tolerance: **0.01 percentage points**, because AMFI shows two decimals.
 - Each difference above tolerance is classified by the fund expert as one of: `date_convention`, `data_difference`
   (a NAV differs), `scheme_mapping`, `engine_bug`, `unexplained`. Only `unexplained` and `engine_bug` count as
@@ -498,3 +532,4 @@ held.
 | 1.0.0 | 2026-12-17 | First rulebook, all [decision] conventions approved | anshuman762 (owner) |
 | 1.1.0 | 2026-12-17 | §8 ingest validation rewritten: hold rule baseline, gap scaling, cascade fix, one item per scheme and reason, first-NAV check, late rows, `other` limit, launch-date check removed, Q1 and Q4 settled, §8.5 trade-offs recorded. No formula changes.<br>Boundary fix (PR #3 review): a move to NAV / ref ≤ 0.5 or ≥ 2 always fails (§8.3.2), and only 0.5 < Q / S < 2 strictly can be confirmed (§8.3.5), as the approved text "a halving or doubling is always caught" intended. | anshuman762 (owner) |
 | 1.2.0 | 2026-12-17 | §8.3.3: a stored NAV after a row is a reference (`N`) only within 7 calendar days; a row older than everything stored, with no stored NAV within 7 days after it, is checked as a first NAV. §8.3.7: one-off re-check of rows held under 1.1.0 by a distant `N` (`recheck_passed`, `recheck_requeued`). Cause: production incident of 2026-12-17 (history backfill compared with a 2026-12-16 NAV). No formula changes. Open question recorded in §8.3.8 (history and daily rows in one item). | anshuman762 (owner) |
+| 1.2.1 | 2026-12-17 | PATCH, wording only. Seven open readings written down as [decision]: 1 week = 7 calendar days (§0.4); no NAV on the as-of date uses the lookup rule for the end, start offset from the as-of date (§0.2, §7); an expert value of exactly 0 passes only an engine 0 (§0.5); SIP: no staleness limit on the next NAV date, a scheduled day equal to `as_of` is an instalment, a scheme younger than the period gives `insufficient_history`, cash flows dated on the NAV date bought (§4). No computed number or worked example changes (checked against `expert/calc.py` golden values). | anshuman762 (owner) |

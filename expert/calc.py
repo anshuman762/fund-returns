@@ -1,4 +1,4 @@
-"""Independent calculator for the core returns in METRICS.md (version 1.2.0, sections 0 to 2 and 4).
+"""Independent calculator for the core returns in METRICS.md (version 1.2.1, sections 0 to 2 and 4).
 
 Written from the text of METRICS.md alone. It never imports or reads engine/ (CLAUDE.md, "Hard boundaries").
 
@@ -6,20 +6,8 @@ Written from the text of METRICS.md alone. It never imports or reads engine/ (CL
 - Inputs: a list of ``(date, Decimal)`` pairs for ONE AMFI scheme code, sorted by date, one NAV per date.
 - Outputs: full precision ``Decimal`` values. Rounding happens only in :func:`display_pct` (§0.5).
 
-Where METRICS.md does not settle a point, this module follows the reading written in the function's docstring and
-marked **[interpretation]**. None of them changes a worked example in METRICS.md. Open questions for the owner:
-
-1. §1 "1 week": 7 calendar days? (§0.4 defines only month and year offsets.)
-2. §4: is an instalment's cash flow dated on its scheduled day or on the NAV date it buys at? (Here: the NAV date.)
-3. §4: is a scheduled day equal to ``as_of`` an instalment? (Here: yes, both ends inclusive, so a 1-year SIP has 13
-   instalments when ``as_of`` is the 1st.)
-4. §4: what if the scheme is younger than the SIP period? (Here: null ``insufficient_history`` unless there is a NAV
-   on or before ``as_of − N years``, as for CAGR.)
-5. §4: is there a staleness bound on "the next NAV date"? (Here: none, as written.)
-6. §0.5: relative 1e-7 is undefined when the expert value is 0 and very strict for XIRRs near 0, where the solver
-   stops at a bracket of 1e-10. (Sign-off here: an expert 0 passes only an engine 0.)
-7. §0.2/§7: when ``as_of`` has no NAV (an AMFI reconciliation date), the end NAV uses the lookup rule and the
-   period start is still offset from ``as_of``.
+The seven points the 1.2.0 text left open (1 week, a date with no NAV, a zero expert value, and four SIP details)
+are settled in METRICS.md 1.2.1 as owner-approved decisions; each function's docstring cites the section it follows.
 """
 
 from __future__ import annotations
@@ -30,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal, localcontext
 
-METRICS_VERSION = "1.2.0"
+METRICS_VERSION = "1.2.1"
 
 #: §0.5: 28 significant digits.
 CTX = Context(prec=28, rounding=ROUND_HALF_EVEN)
@@ -113,7 +101,7 @@ def minus_years(d: date, years: int) -> date:
 def period_start(as_of: date, metric: str) -> date:
     """Nominal start date of a trailing period ending on ``as_of`` (§0.4).
 
-    **[interpretation]** "1 week" (§1) is 7 calendar days; §0.4 defines only month and year offsets.
+    "1 week" is 7 calendar days (§0.4, 1.2.1).
     """
     if metric in ABSOLUTE_PERIODS:
         unit, n = ABSOLUTE_PERIODS[metric]
@@ -163,7 +151,7 @@ def lookup_nav(series: NavSeries, d: date) -> Lookup:
 def next_nav_on_or_after(series: NavSeries, d: date) -> tuple[date, Decimal] | None:
     """§4 "Day": the NAV on ``d`` or, if none, at the next NAV date. ``None`` if there is no later NAV.
 
-    **[interpretation]** No staleness bound: §4 gives none for this forward lookup.
+    No staleness limit on this forward lookup (§4 "Day", 1.2.1).
     """
     for nav_date, nav in series:
         if nav_date >= d:
@@ -210,8 +198,8 @@ def _endpoints(series: NavSeries, as_of: date, metric: str) -> tuple[Lookup, Loo
     """Start and end NAVs for a trailing period (§0.2, §0.3, §0.4).
 
     The start offset is taken from ``as_of`` (§0.4). The end uses the lookup rule too, so a reconciliation on a date
-    that has no NAV still works (§7); for the usual ``as_of`` (the latest NAV date, §0.2) the end NAV is on ``as_of``.
-    **[interpretation]** for the case where ``as_of`` itself has no NAV.
+    that has no NAV still works (§0.2 "A date with no NAV", §7); for the usual ``as_of`` (the latest NAV date, §0.2)
+    the end NAV is on ``as_of``.
     """
     check_series(series)
     start_requested = period_start(as_of, metric)
@@ -339,9 +327,8 @@ def sip_on_dates(
     - Final value ``V = Σ units × NAV(as_of)`` with NAV(as_of) found by the lookup rule (§0.3, §4 step 2).
     - Cash flows ``−amount`` on each instalment and ``+V`` on ``as_of`` (§4 step 3).
 
-    **[interpretation]** The instalment's cash flow is dated on the NAV date it buys at (the day the money is
-    invested, §4 "Day"), not on the scheduled day. The two readings give different XIRRs whenever a scheduled day has
-    no NAV. Two scheduled days that map to the same NAV date stay two separate instalments.
+    The instalment's cash flow is dated on the NAV date it buys at, not on the scheduled day, and two scheduled days
+    that map to the same NAV date stay two separate instalments (§4 step 3, 1.2.1).
     """
     check_series(series)
     end = lookup_nav(series, as_of)
@@ -381,8 +368,8 @@ def sip_on_dates(
 def sip_schedule(as_of: date, years: int, day: int = SIP_DAY) -> list[date]:
     """§4 "Day" and "Period": every ``day``-of-month from the first one on or after ``as_of − N years`` to ``as_of``.
 
-    **[interpretation]** Both ends inclusive: a scheduled day equal to ``as_of`` is an instalment (so a 1-year SIP
-    has 13 instalments when ``as_of`` is the 1st of a month, 12 otherwise).
+    Both ends inclusive: a scheduled day equal to ``as_of`` is an instalment, so a 1-year SIP has 13 instalments
+    when ``as_of`` is the 1st of a month, 12 otherwise (§4 "Period", 1.2.1).
     """
     start = minus_years(as_of, years)
     y, m = start.year, start.month
@@ -401,9 +388,8 @@ def sip_schedule(as_of: date, years: int, day: int = SIP_DAY) -> list[date]:
 def sip_xirr(series: NavSeries, as_of: date, metric: str, amount: Decimal = SIP_AMOUNT) -> SipResult:
     """§4: monthly SIP XIRR for ``sip_xirr_1y``, ``sip_xirr_3y`` or ``sip_xirr_5y`` ending on ``as_of``.
 
-    **[interpretation]** The scheme must have a NAV on or before ``as_of − N years`` (it existed for the whole
-    period, as for CAGR in §2); otherwise null with ``insufficient_history``. §4 does not say what happens when the
-    scheme is younger than the SIP period.
+    The scheme must have a NAV on or before ``as_of − N years`` (it existed for the whole period, as for CAGR in §2);
+    otherwise null with ``insufficient_history`` (§4 "Scheme younger than the period", 1.2.1).
     """
     if metric not in SIP_PERIODS:
         raise ValueError(f"{metric!r} is not a SIP metric")

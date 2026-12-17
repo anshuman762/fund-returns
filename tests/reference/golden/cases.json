@@ -1,5 +1,5 @@
 {
-  "metrics_version": "1.2.0",
+  "metrics_version": "1.2.1",
   "generated_by": "python -m expert.make_golden",
   "about": "Synthetic golden cases for the core returns. Scheme codes 990001-990007 are not AMFI codes. Expected values are expert.calc output at 28 significant digits; each case has an independent check by a different method. Values are fractions (0.125 = 12.50%). 'display' is the half-up 2-decimal percentage.",
   "series": {
@@ -463,7 +463,7 @@
       ],
       "hand_check": "12 instalments of 10000. Scheduled days without a NAV buy at the next NAV date: 2024-05-01 -> 2024-05-02, 2024-06-01 -> 2024-06-03, 2024-09-01 -> 2024-09-02, 2024-11-01 -> 2024-11-04, 2024-12-01 -> 2024-12-02. Units = sum of amount / NAV = 4459.704271420511772550221068; value on 2024-12-16 = units x 28.4801 = 127012.8236204833173334075510. XIRR solves sum CF / (1 + r) ^ (days / 365) = 0: r = 0.1194460485770468949340283871.",
       "sensitivity": {
-        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the other reading of section 4; see the open question in expert/calc.py).",
+        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the reading METRICS.md 1.2.1 section 4 step 3 did not adopt).",
         "xirr_cash_flows_on_scheduled_days": "0.1190038359644313459284603596"
       }
     },
@@ -541,7 +541,7 @@
       ],
       "hand_check": "3 instalments of 10000. Units = sum of amount / NAV = 2961.722488038277511961722488; value on 2024-04-01 = units x 10.50 = 31098.08612440191387559808612. XIRR solves sum CF / (1 + r) ^ (days / 365) = 0: r = 0.2406749117675281013362109662.",
       "sensitivity": {
-        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the other reading of section 4; see the open question in expert/calc.py).",
+        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the reading METRICS.md 1.2.1 section 4 step 3 did not adopt).",
         "xirr_cash_flows_on_scheduled_days": "0.2406749117675281013362109662"
       }
     }
