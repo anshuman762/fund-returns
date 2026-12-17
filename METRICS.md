@@ -1,7 +1,6 @@
 # METRICS.md: the formula rulebook
 
-**Version:** 1.2.0 · **Owner:** fund-expert agent · **Status:** draft, awaiting the owner's approval (1.1.0 was
-approved on 2026-12-17)
+**Version:** 1.2.0 · **Owner:** fund-expert agent · **Status:** approved by owner on 2026-12-17
 
 ### Changes in 1.2.0
 
@@ -47,7 +46,7 @@ Every computed metric row stores the version that produced it. A change to §8 t
 **[decision]** (it changes which rows are stored, not how any metric is computed).
 
 Rows marked **[decision]** are conventions the fund expert proposed. The owner approved those in §0 to §7 in version
-1.0.0, and they remain subject to testing by the AMFI reconciliation. The owner approved the §8 rules new in 1.1.0 on 2026-12-17.
+1.0.0, and they remain subject to testing by the AMFI reconciliation. The owner approved the §8 rules new in 1.1.0 and in 1.2.0 on 2026-12-17.
 
 ---
 
@@ -430,6 +429,13 @@ under 1.2.0:
 date order gives the result the backfill would have given under 1.2.0, and keeps the confirm-or-reject logic of
 §8.3.5 for any genuine jump among them.
 
+#### 8.3.8 Open question: history and daily rows in one item
+
+Under §8.3.6 a scheme's quarantined history rows (for example 2006) and its quarantined daily rows (for example
+2026) join the same open item, and a §8.3.5 resolution caused by a daily row closes every open row in that item,
+history rows included. Should history and daily rows be kept in separate items? The owner chose on 2026-12-17 to
+decide this after the history backfill; until then the 1.1.0 behaviour above stays unchanged.
+
 ### 8.4 Whole-load hold rule (daily file only)
 
 Definitions:
@@ -491,4 +497,4 @@ held.
 | --- | --- | --- | --- |
 | 1.0.0 | 2026-12-17 | First rulebook, all [decision] conventions approved | anshuman762 (owner) |
 | 1.1.0 | 2026-12-17 | §8 ingest validation rewritten: hold rule baseline, gap scaling, cascade fix, one item per scheme and reason, first-NAV check, late rows, `other` limit, launch-date check removed, Q1 and Q4 settled, §8.5 trade-offs recorded. No formula changes.<br>Boundary fix (PR #3 review): a move to NAV / ref ≤ 0.5 or ≥ 2 always fails (§8.3.2), and only 0.5 < Q / S < 2 strictly can be confirmed (§8.3.5), as the approved text "a halving or doubling is always caught" intended. | anshuman762 (owner) |
-| 1.2.0 | 2026-12-17 | §8.3.3: a stored NAV after a row is a reference (`N`) only within 7 calendar days; a row older than everything stored, with no stored NAV within 7 days after it, is checked as a first NAV. §8.3.7: one-off re-check of rows held under 1.1.0 by a distant `N` (`recheck_passed`, `recheck_requeued`). Cause: production incident of 2026-12-17 (history backfill compared with a 2026-12-16 NAV). No formula changes. | draft, awaiting owner |
+| 1.2.0 | 2026-12-17 | §8.3.3: a stored NAV after a row is a reference (`N`) only within 7 calendar days; a row older than everything stored, with no stored NAV within 7 days after it, is checked as a first NAV. §8.3.7: one-off re-check of rows held under 1.1.0 by a distant `N` (`recheck_passed`, `recheck_requeued`). Cause: production incident of 2026-12-17 (history backfill compared with a 2026-12-16 NAV). No formula changes. Open question recorded in §8.3.8 (history and daily rows in one item). | anshuman762 (owner) |
