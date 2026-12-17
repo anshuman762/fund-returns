@@ -1,7 +1,7 @@
 {
-  "metrics_version": "1.2.1",
+  "metrics_version": "1.3.0",
   "generated_by": "python -m expert.make_golden",
-  "about": "Synthetic golden cases for the core returns. Scheme codes 990001-990007 are not AMFI codes. Expected values are expert.calc output at 28 significant digits; each case has an independent check by a different method. Values are fractions (0.125 = 12.50%). 'display' is the half-up 2-decimal percentage.",
+  "about": "Synthetic golden cases for the core returns. Scheme codes 990001-990010 are not AMFI codes. Expected values are expert.calc output at 28 significant digits; each case has an independent check by a different method. Values are fractions (0.125 = 12.50%). 'display' is the half-up 2-decimal percentage.",
   "series": {
     "990001": "Exact anniversary, 365 days, no leap day inside",
     "990002": "Anniversary on a day with no NAV (modelled holiday 2023-11-14)",
@@ -9,7 +9,10 @@
     "990004": "Three years of exactly 1,095 days",
     "990005": "METRICS.md section 2 worked example",
     "990006": "Stale-start boundary: last NAV exactly 7 and then 8 days before the anniversary",
-    "990007": "Monthly SIP over 12 months, weekday NAVs with modelled holidays"
+    "990007": "Monthly SIP over 12 months, weekday NAVs with modelled holidays",
+    "990008": "No NAV for a whole year: every SIP instalment buys on the as-of date",
+    "990009": "As 990007 but no NAVs from 2024-04-01 to 2024-04-07: the April instalment buys exactly 7 days late",
+    "990010": "As 990007 but no NAVs from 2024-04-01 to 2024-04-08: the April instalment buys 8 days late"
   },
   "cases": [
     {
@@ -459,11 +462,18 @@
           "npv_at_rate_minus_1e-9": "0.0000526377746824009419",
           "npv_at_rate_plus_1e-9": "-0.0000508353497889336894",
           "sign_change": true
+        },
+        {
+          "method": "lateness_days",
+          "max_days_late": 3,
+          "worst_scheduled": "2024-11-01",
+          "worst_buy_date": "2024-11-04",
+          "stale": false
         }
       ],
       "hand_check": "12 instalments of 10000. Scheduled days without a NAV buy at the next NAV date: 2024-05-01 -> 2024-05-02, 2024-06-01 -> 2024-06-03, 2024-09-01 -> 2024-09-02, 2024-11-01 -> 2024-11-04, 2024-12-01 -> 2024-12-02. Units = sum of amount / NAV = 4459.704271420511772550221068; value on 2024-12-16 = units x 28.4801 = 127012.8236204833173334075510. XIRR solves sum CF / (1 + r) ^ (days / 365) = 0: r = 0.1194460485770468949340283871.",
       "sensitivity": {
-        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the reading METRICS.md 1.2.1 section 4 step 3 did not adopt).",
+        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the reading METRICS.md section 4 step 3 did not adopt in 1.2.1).",
         "xirr_cash_flows_on_scheduled_days": "0.1190038359644313459284603596"
       }
     },
@@ -537,13 +547,403 @@
           "npv_at_rate_minus_1e-9": "0.00000408868492040667456",
           "npv_at_rate_plus_1e-9": "-0.00000385358261247890208",
           "sign_change": true
+        },
+        {
+          "method": "lateness_days",
+          "max_days_late": 0,
+          "worst_scheduled": "2024-01-01",
+          "worst_buy_date": "2024-01-01",
+          "stale": false
         }
       ],
       "hand_check": "3 instalments of 10000. Units = sum of amount / NAV = 2961.722488038277511961722488; value on 2024-04-01 = units x 10.50 = 31098.08612440191387559808612. XIRR solves sum CF / (1 + r) ^ (days / 365) = 0: r = 0.2406749117675281013362109662.",
       "sensitivity": {
-        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the reading METRICS.md 1.2.1 section 4 step 3 did not adopt).",
+        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the reading METRICS.md section 4 step 3 did not adopt in 1.2.1).",
         "xirr_cash_flows_on_scheduled_days": "0.2406749117675281013362109662"
       }
+    },
+    {
+      "id": "G12",
+      "kind": "metric",
+      "title": "1-year SIP where every instalment buys on the as-of date (cash flows on one date). No NAV for a whole year: every SIP instalment buys on the as-of date",
+      "scheme_code": 990008,
+      "metric": "sip_xirr_1y",
+      "as_of": "2024-06-14",
+      "rulebook": "4 null results (xirr_undefined_single_date, checked before stale_instalment)",
+      "expected": {
+        "value": null,
+        "reason": "xirr_undefined_single_date",
+        "display": "null"
+      },
+      "inputs_used": {
+        "instalments": [
+          {
+            "scheduled": "2023-07-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2023-08-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2023-09-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2023-10-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2023-11-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2023-12-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2024-01-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2024-02-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2024-03-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2024-04-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2024-05-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          },
+          {
+            "scheduled": "2024-06-01",
+            "nav_date": "2024-06-14",
+            "nav": "11.0000"
+          }
+        ],
+        "final_nav_date": "2024-06-14",
+        "final_nav": "11.0000"
+      },
+      "independent_checks": [
+        {
+          "method": "lateness_days",
+          "max_days_late": 349,
+          "worst_scheduled": "2023-07-01",
+          "worst_buy_date": "2024-06-14",
+          "stale": true
+        },
+        {
+          "method": "cash_flow_dates",
+          "distinct_dates": [
+            "2024-06-14"
+          ],
+          "single_date": true,
+          "npv_every_rate": "0/1"
+        }
+      ],
+      "hand_check": "12 instalment(s), scheduled 2023-07-01 to 2024-06-01. Each buys at the first NAV on or after its scheduled day, which is 2024-06-14 for every one (up to 349 days late), the same date as the final value. Every exponent (d - d0) / 365 is 0, so the NPV is 0/1 for every rate and no rate solves it: null, xirr_undefined_single_date (section 4; checked before stale_instalment)."
+    },
+    {
+      "id": "G13",
+      "kind": "metric",
+      "title": "1-year SIP with one instalment exactly 7 days late (still counts). As 990007 but no NAVs from 2024-04-01 to 2024-04-07: the April instalment buys exactly 7 days late",
+      "scheme_code": 990009,
+      "metric": "sip_xirr_1y",
+      "as_of": "2024-12-16",
+      "rulebook": "4 Day (7-day limit, boundary)",
+      "expected": {
+        "value": "0.1244760368394418037496507168",
+        "reason": null,
+        "display": "12.45%",
+        "total_invested": "120000",
+        "total_units": "4462.987551330411335856247367",
+        "final_value": "127278.1567813714687227499762",
+        "absolute_gain": "7278.1567813714687227499762"
+      },
+      "inputs_used": {
+        "instalments": [
+          {
+            "scheduled": "2024-01-01",
+            "nav_date": "2024-01-01",
+            "nav": "25.4166",
+            "amount": "10000",
+            "units": "393.4436549341768765295122086"
+          },
+          {
+            "scheduled": "2024-02-01",
+            "nav_date": "2024-02-01",
+            "nav": "25.6872",
+            "amount": "10000",
+            "units": "389.2989504500295867202342022"
+          },
+          {
+            "scheduled": "2024-03-01",
+            "nav_date": "2024-03-01",
+            "nav": "26.2955",
+            "amount": "10000",
+            "units": "380.2932060618737046262668517"
+          },
+          {
+            "scheduled": "2024-04-01",
+            "nav_date": "2024-04-08",
+            "nav": "26.1415",
+            "amount": "10000",
+            "units": "382.5335194996461564944628273"
+          },
+          {
+            "scheduled": "2024-05-01",
+            "nav_date": "2024-05-02",
+            "nav": "26.4506",
+            "amount": "10000",
+            "units": "378.0632575442523042955547322"
+          },
+          {
+            "scheduled": "2024-06-01",
+            "nav_date": "2024-06-03",
+            "nav": "26.7212",
+            "amount": "10000",
+            "units": "374.2346900588296932772480278"
+          },
+          {
+            "scheduled": "2024-07-01",
+            "nav_date": "2024-07-01",
+            "nav": "27.1172",
+            "amount": "10000",
+            "units": "368.7696369831693537680881507"
+          },
+          {
+            "scheduled": "2024-08-01",
+            "nav_date": "2024-08-01",
+            "nav": "27.0501",
+            "amount": "10000",
+            "units": "369.6844004273551668940225729"
+          },
+          {
+            "scheduled": "2024-09-01",
+            "nav_date": "2024-09-02",
+            "nav": "27.6584",
+            "amount": "10000",
+            "units": "361.5538136696265872212420097"
+          },
+          {
+            "scheduled": "2024-10-01",
+            "nav_date": "2024-10-01",
+            "nav": "27.7167",
+            "amount": "10000",
+            "units": "360.7933123351625554268726075"
+          },
+          {
+            "scheduled": "2024-11-01",
+            "nav_date": "2024-11-04",
+            "nav": "28.1996",
+            "amount": "10000",
+            "units": "354.6149590774337224641484276"
+          },
+          {
+            "scheduled": "2024-12-01",
+            "nav_date": "2024-12-02",
+            "nav": "28.5956",
+            "amount": "10000",
+            "units": "349.7041502888556281385947488"
+          }
+        ],
+        "final_nav_date": "2024-12-16",
+        "final_nav": "28.5186"
+      },
+      "independent_checks": [
+        {
+          "method": "fraction",
+          "what": "total_units",
+          "value": "4462.987551330411335856247367",
+          "rel_diff": "0"
+        },
+        {
+          "method": "fraction",
+          "what": "final_value",
+          "value": "127278.1567813714687227499762",
+          "rel_diff": "0"
+        },
+        {
+          "method": "float_newton",
+          "what": "xirr",
+          "value": "0.12447603684572532",
+          "rel_diff": "5.047972613505543075711281973E-11"
+        },
+        {
+          "method": "npv_at_rate",
+          "what": "xirr",
+          "npv": "3.220946710609386E-7",
+          "npv_at_rate_minus_1e-9": "0.0000515822572988407159",
+          "npv_at_rate_plus_1e-9": "-0.0000509380678542934167",
+          "sign_change": true
+        },
+        {
+          "method": "lateness_days",
+          "max_days_late": 7,
+          "worst_scheduled": "2024-04-01",
+          "worst_buy_date": "2024-04-08",
+          "stale": false
+        }
+      ],
+      "hand_check": "12 instalments of 10000. Scheduled days without a NAV buy at the next NAV date: 2024-04-01 -> 2024-04-08, 2024-05-01 -> 2024-05-02, 2024-06-01 -> 2024-06-03, 2024-09-01 -> 2024-09-02, 2024-11-01 -> 2024-11-04, 2024-12-01 -> 2024-12-02. Units = sum of amount / NAV = 4462.987551330411335856247367; value on 2024-12-16 = units x 28.5186 = 127278.1567813714687227499762. XIRR solves sum CF / (1 + r) ^ (days / 365) = 0: r = 0.1244760368394418037496507168.",
+      "sensitivity": {
+        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the reading METRICS.md section 4 step 3 did not adopt in 1.2.1).",
+        "xirr_cash_flows_on_scheduled_days": "0.1235922617115647881291806698"
+      }
+    },
+    {
+      "id": "G14",
+      "kind": "metric",
+      "title": "1-year SIP with one instalment 8 days late (stale). As 990007 but no NAVs from 2024-04-01 to 2024-04-08: the April instalment buys 8 days late",
+      "scheme_code": 990010,
+      "metric": "sip_xirr_1y",
+      "as_of": "2024-12-16",
+      "rulebook": "4 Day (stale_instalment)",
+      "expected": {
+        "value": null,
+        "reason": "stale_instalment",
+        "display": "null"
+      },
+      "inputs_used": {
+        "instalments": [
+          {
+            "scheduled": "2024-01-01",
+            "nav_date": "2024-01-01",
+            "nav": "25.4166"
+          },
+          {
+            "scheduled": "2024-02-01",
+            "nav_date": "2024-02-01",
+            "nav": "25.6872"
+          },
+          {
+            "scheduled": "2024-03-01",
+            "nav_date": "2024-03-01",
+            "nav": "26.2955"
+          },
+          {
+            "scheduled": "2024-04-01",
+            "nav_date": "2024-04-09",
+            "nav": "26.1415"
+          },
+          {
+            "scheduled": "2024-05-01",
+            "nav_date": "2024-05-02",
+            "nav": "26.2383"
+          },
+          {
+            "scheduled": "2024-06-01",
+            "nav_date": "2024-06-03",
+            "nav": "26.5089"
+          },
+          {
+            "scheduled": "2024-07-01",
+            "nav_date": "2024-07-01",
+            "nav": "26.9049"
+          },
+          {
+            "scheduled": "2024-08-01",
+            "nav_date": "2024-08-01",
+            "nav": "27.3878"
+          },
+          {
+            "scheduled": "2024-09-01",
+            "nav_date": "2024-09-02",
+            "nav": "27.4461"
+          },
+          {
+            "scheduled": "2024-10-01",
+            "nav_date": "2024-10-01",
+            "nav": "28.0544"
+          },
+          {
+            "scheduled": "2024-11-01",
+            "nav_date": "2024-11-04",
+            "nav": "27.9873"
+          },
+          {
+            "scheduled": "2024-12-01",
+            "nav_date": "2024-12-02",
+            "nav": "28.3833"
+          }
+        ],
+        "final_nav_date": "2024-12-16",
+        "final_nav": "28.3063"
+      },
+      "independent_checks": [
+        {
+          "method": "lateness_days",
+          "max_days_late": 8,
+          "worst_scheduled": "2024-04-01",
+          "worst_buy_date": "2024-04-09",
+          "stale": true
+        }
+      ],
+      "hand_check": "12 instalments. The instalment scheduled on 2024-04-01 has no NAV until 2024-04-09, 8 days later, which is more than 7: null, stale_instalment (section 4).",
+      "sensitivity": {
+        "note": "Not an expected value. The XIRR these cash flows would give without the 7-day limit (the METRICS.md 1.2.1 reading, reversed in 1.3.0).",
+        "xirr_without_limit": "0.1120660097157451673410832882"
+      }
+    },
+    {
+      "id": "W02",
+      "kind": "worked_example",
+      "title": "One instalment on the as-of date itself: cash flows on one date (explicit date, not a trailing period)",
+      "scheme_code": null,
+      "metric": "sip_xirr",
+      "as_of": "2024-04-01",
+      "rulebook": "4 null results (xirr_undefined_single_date)",
+      "expected": {
+        "value": null,
+        "reason": "xirr_undefined_single_date",
+        "display": "null"
+      },
+      "inputs_used": {
+        "instalments": [
+          {
+            "scheduled": "2024-04-01",
+            "nav_date": "2024-04-01",
+            "nav": "10.50"
+          }
+        ],
+        "final_nav_date": "2024-04-01",
+        "final_nav": "10.50"
+      },
+      "independent_checks": [
+        {
+          "method": "lateness_days",
+          "max_days_late": 0,
+          "worst_scheduled": "2024-04-01",
+          "worst_buy_date": "2024-04-01",
+          "stale": false
+        },
+        {
+          "method": "cash_flow_dates",
+          "distinct_dates": [
+            "2024-04-01"
+          ],
+          "single_date": true,
+          "npv_every_rate": "0/1"
+        }
+      ],
+      "hand_check": "1 instalment(s), scheduled 2024-04-01 to 2024-04-01. Each buys at the first NAV on or after its scheduled day, which is 2024-04-01 for every one (up to 0 days late), the same date as the final value. Every exponent (d - d0) / 365 is 0, so the NPV is 0/1 for every rate and no rate solves it: null, xirr_undefined_single_date (section 4; checked before stale_instalment)."
     }
   ]
 }

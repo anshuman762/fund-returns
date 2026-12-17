@@ -1,4 +1,4 @@
-"""Independent calculator for the core returns in METRICS.md (version 1.2.1, sections 0 to 2 and 4).
+"""Independent calculator for the core returns in METRICS.md (version 1.3.0, sections 0 to 2 and 4).
 
 Written from the text of METRICS.md alone. It never imports or reads engine/ (CLAUDE.md, "Hard boundaries").
 
@@ -8,6 +8,8 @@ Written from the text of METRICS.md alone. It never imports or reads engine/ (CL
 
 The seven points the 1.2.0 text left open (1 week, a date with no NAV, a zero expert value, and four SIP details)
 are settled in METRICS.md 1.2.1 as owner-approved decisions; each function's docstring cites the section it follows.
+METRICS.md 1.3.0 adds two SIP null rules (``xirr_undefined_single_date``, ``stale_instalment``), the reason-code list
+(§0.7) and the inactive-scheme rule (§0.6).
 """
 
 from __future__ import annotations
@@ -18,13 +20,17 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal, localcontext
 
-METRICS_VERSION = "1.2.1"
+METRICS_VERSION = "1.3.0"
 
 #: §0.5: 28 significant digits.
 CTX = Context(prec=28, rounding=ROUND_HALF_EVEN)
 
 #: §0.3 rule 3: a NAV more than this many calendar days before the date asked for is stale.
 STALE_DAYS = 7
+#: §4 "Day" (1.3.0): an instalment that buys more than this many calendar days after its scheduled day is stale.
+SIP_LATE_DAYS = 7
+#: §0.6 (1.3.0): a scheme whose last NAV is more than this many calendar days before the run date is inactive.
+INACTIVE_DAYS = 7
 #: §2 and §4: year length.
 YEAR_DAYS = Decimal(365)
 #: §4 step 5: solver bracket and convergence width.
@@ -37,11 +43,13 @@ SIP_DAY = 1
 
 NavSeries = Sequence[tuple[date, Decimal]]
 
-# Reason codes for a null result.
+# Reason codes for a null result (METRICS.md §0.7).
 STALE_START = "stale_start"  # §0.3 rule 3
 INSUFFICIENT_HISTORY = "insufficient_history"  # §0.3 rule 4
-NO_NAV_AFTER = "no_nav_on_or_after"  # §4: an instalment has no NAV on or after its scheduled day
-NO_ROOT = "xirr_no_root_in_bracket"  # §4 step 5: the cash flows do not change sign inside (-0.99, 10)
+NO_NAV_AFTER = "no_nav_on_or_after"  # §4: an instalment has no NAV from its scheduled day up to as_of
+SINGLE_DATE = "xirr_undefined_single_date"  # §4 step 4: every cash flow is on one date, so the NPV is flat in r
+STALE_INSTALMENT = "stale_instalment"  # §4 "Day": an instalment buys more than 7 days after its scheduled day
+NO_ROOT = "xirr_no_root_in_bracket"  # §4 step 5: the NPV does not change sign inside (-0.99, 10)
 
 # Metric names used by the golden set and the sign-off (the engine must emit the same names).
 ABSOLUTE_PERIODS = {"abs_1w": ("days", 7), "abs_1m": ("months", 1), "abs_3m": ("months", 3), "abs_6m": ("months", 6)}
@@ -151,7 +159,8 @@ def lookup_nav(series: NavSeries, d: date) -> Lookup:
 def next_nav_on_or_after(series: NavSeries, d: date) -> tuple[date, Decimal] | None:
     """§4 "Day": the NAV on ``d`` or, if none, at the next NAV date. ``None`` if there is no later NAV.
 
-    No staleness limit on this forward lookup (§4 "Day", 1.2.1).
+    This lookup itself has no limit; the 7-day limit is applied by the caller (``stale_instalment``, §4 "Day", 1.3.0),
+    so the instalment line-up still shows the NAV date it would have bought at.
     """
     for nav_date, nav in series:
         if nav_date >= d:
@@ -286,12 +295,22 @@ def xnpv(rate: Decimal, cashflows: Sequence[tuple[date, Decimal]]) -> Decimal:
         return total
 
 
+def single_date(cashflows: Sequence[tuple[date, Decimal]]) -> bool:
+    """§4 step 4 (1.3.0): ``True`` when every cash flow is dated on the same day (all exponents are 0)."""
+    return all(d == cashflows[0][0] for d, _ in cashflows)
+
+
 def xirr(cashflows: Sequence[tuple[date, Decimal]]) -> Decimal | None:
     """§4 steps 4 and 5: bisection on r in (−0.99, 10) until the bracket is narrower than 1e-10.
 
     Returns the midpoint of the final bracket, or ``None`` if the NPV has the same sign at both ends of the bracket
     (no root to bracket). Cash flows must be in date order (the first one sets ``d₀``).
+
+    Raises ``ValueError`` if every cash flow is on one date: the NPV is then the same for every rate and the XIRR is
+    undefined (§4 step 4, 1.3.0). Callers check this first (``xirr_undefined_single_date``).
     """
+    if single_date(cashflows):
+        raise ValueError("all cash flows are on one date: XIRR is undefined")
     with localcontext(CTX):
         lo, hi = XIRR_LOW, XIRR_HIGH
         f_lo, f_hi = xnpv(lo, cashflows), xnpv(hi, cashflows)
@@ -329,6 +348,17 @@ def sip_on_dates(
 
     The instalment's cash flow is dated on the NAV date it buys at, not on the scheduled day, and two scheduled days
     that map to the same NAV date stay two separate instalments (§4 step 3, 1.2.1).
+
+    Null results, checked in this order before solving (§4 "Null results", 1.3.0):
+
+    1. (``insufficient_history`` is checked by :func:`sip_xirr` before this function runs);
+    2. the end NAV fails the lookup rule (§0.3): its reason;
+    3. an instalment has no NAV from its scheduled day up to ``as_of``: ``no_nav_on_or_after``;
+    4. every cash flow is on one date: ``xirr_undefined_single_date``;
+    5. an instalment buys more than 7 calendar days after its scheduled day: ``stale_instalment``;
+    6. the solver finds no sign change in (−0.99, 10): ``xirr_no_root_in_bracket``.
+
+    For reasons 4 to 6 the instalments, units and values are still returned as the line-up; only the XIRR is null.
     """
     check_series(series)
     end = lookup_nav(series, as_of)
@@ -349,12 +379,23 @@ def sip_on_dates(
         final_value = total_units * end.nav
         total_invested = amount * len(instalments)
         cashflows = [(inst.nav_date, -inst.amount) for inst in instalments] + [(as_of, final_value)]
-    rate = xirr(cashflows) if instalments else None
+    reason: str | None = None
+    rate: Decimal | None = None
+    if not instalments:
+        reason = NO_ROOT
+    elif single_date(cashflows):
+        reason = SINGLE_DATE
+    elif any((inst.nav_date - inst.scheduled).days > SIP_LATE_DAYS for inst in instalments):
+        reason = STALE_INSTALMENT
+    else:
+        rate = xirr(cashflows)
+        if rate is None:
+            reason = NO_ROOT
     return SipResult(
         metric,
         as_of,
         rate,
-        None if rate is not None else NO_ROOT,
+        reason,
         tuple(instalments),
         end.nav_date,
         end.nav,
@@ -399,6 +440,19 @@ def sip_xirr(series: NavSeries, as_of: date, metric: str, amount: Decimal = SIP_
     if not series or series[0][0] > start:
         return SipResult(metric, as_of, None, INSUFFICIENT_HISTORY)
     return sip_on_dates(series, sip_schedule(as_of, years), as_of, amount, metric)
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# §0.6 Inactive schemes
+# --------------------------------------------------------------------------------------------------------------------
+
+
+def is_inactive(last_nav_date: date, run_date: date) -> bool:
+    """§0.6 (1.3.0): inactive when the scheme's last NAV is more than 7 calendar days before the run date.
+
+    Exactly 7 days is still active, the same boundary as §0.3 rule 3.
+    """
+    return (run_date - last_nav_date).days > INACTIVE_DAYS
 
 
 # --------------------------------------------------------------------------------------------------------------------
