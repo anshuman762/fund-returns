@@ -40,6 +40,7 @@ from pipeline.validate import (
 
 INGEST_LOCK_KEY = 727_274_001  # pg advisory lock: one ingest transaction at a time
 PERFORMANCE_LOCK_KEY = 727_274_002  # pg advisory lock: one AMFI performance load at a time (pipeline.amfi_performance)
+METRICS_LOCK_KEY = 727_274_003  # pg advisory lock: one metric-row load at a time (pipeline.store_metrics)
 # rows_read = rows_loaded + rows_unchanged + rows_corrected + rows_quarantined + rows_skipped
 COUNT_FIELDS = ("rows_read", "rows_loaded", "rows_unchanged", "rows_corrected", "rows_quarantined", "rows_skipped")
 # Outside the identity: quarantined rows from earlier runs that this run loaded (METRICS.md 8.3.5). Needs db/002.
@@ -159,6 +160,12 @@ def lock_performance(conn: psycopg.Connection) -> None:
     """Serialise AMFI performance loads. A separate key from lock_ingest: the two jobs share no data tables, so a
     performance load never waits for (or holds up) a NAV ingest."""
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (PERFORMANCE_LOCK_KEY,))
+
+
+def lock_metrics(conn: psycopg.Connection) -> None:
+    """Serialise metric-row loads into calc.metric (db/005). Separate from the NAV ingest lock: the store reads
+    ts.nav only for last NAV dates and must not hold up (or wait for) an ingest."""
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (METRICS_LOCK_KEY,))
 
 
 def business_day_counts(conn: psycopg.Connection, first: date, last: date) -> dict[date, int]:
