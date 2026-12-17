@@ -1,0 +1,12 @@
+case_id,scheme_code,metric,as_of,expected_value,expected_reason,nav_file
+G01,990001,cagr_1y,2023-06-15,0.125,,tests/reference/golden/navs.csv
+G02,990002,cagr_1y,2024-11-14,0.099428806674882166441859945,,tests/reference/golden/navs.csv
+G03,990003,abs_3m,2024-05-31,0.0625,,tests/reference/golden/navs.csv
+G04,990003,abs_1w,2024-05-31,0.021634615384615384615384615,,tests/reference/golden/navs.csv
+G05,990003,cagr_1y,2024-05-31,,insufficient_history,tests/reference/golden/navs.csv
+G06,990004,cagr_3y,2023-03-02,0.100000000000000000000000000,,tests/reference/golden/navs.csv
+G07,990004,cagr_5y,2023-03-02,,insufficient_history,tests/reference/golden/navs.csv
+G08,990005,cagr_3y,2024-12-16,0.144432210037628767834576669,,tests/reference/golden/navs.csv
+G09,990006,cagr_1y,2024-11-14,0.078218780411504809879391295,,tests/reference/golden/navs.csv
+G10,990006,cagr_1y,2024-11-15,,stale_start,tests/reference/golden/navs.csv
+G11,990007,sip_xirr_1y,2024-12-16,0.1194460485770468949340283871,,tests/reference/golden/navs.csv

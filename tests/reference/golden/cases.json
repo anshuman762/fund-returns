@@ -1,0 +1,549 @@
+{
+  "metrics_version": "1.2.0",
+  "generated_by": "python -m expert.make_golden",
+  "about": "Synthetic golden cases for the core returns. Scheme codes 990001-990007 are not AMFI codes. Expected values are expert.calc output at 28 significant digits; each case has an independent check by a different method. Values are fractions (0.125 = 12.50%). 'display' is the half-up 2-decimal percentage.",
+  "series": {
+    "990001": "Exact anniversary, 365 days, no leap day inside",
+    "990002": "Anniversary on a day with no NAV (modelled holiday 2023-11-14)",
+    "990003": "Young scheme: sub-1-year returns, month-end clipping to 29 February",
+    "990004": "Three years of exactly 1,095 days",
+    "990005": "METRICS.md section 2 worked example",
+    "990006": "Stale-start boundary: last NAV exactly 7 and then 8 days before the anniversary",
+    "990007": "Monthly SIP over 12 months, weekday NAVs with modelled holidays"
+  },
+  "cases": [
+    {
+      "id": "G01",
+      "kind": "metric",
+      "title": "1-year CAGR, NAV on the exact anniversary. Exact anniversary, 365 days, no leap day inside",
+      "scheme_code": 990001,
+      "metric": "cagr_1y",
+      "as_of": "2023-06-15",
+      "rulebook": "2, 0.3 rule 1, 0.4",
+      "expected": {
+        "value": "0.125",
+        "reason": null,
+        "display": "12.50%"
+      },
+      "inputs_used": {
+        "start_requested": "2022-06-15",
+        "start_date": "2022-06-15",
+        "start_nav": "100.0000",
+        "end_date": "2023-06-15",
+        "end_nav": "112.5000",
+        "days": 365
+      },
+      "independent_checks": [
+        {
+          "method": "float_pow",
+          "value": "0.125",
+          "rel_diff": "0"
+        },
+        {
+          "method": "fraction",
+          "value": "0.125",
+          "exact": "1/8",
+          "rel_diff": "0"
+        }
+      ],
+      "hand_check": "NAV on 2022-06-15 used. days = 2023-06-15 - 2022-06-15 = 365. (112.5000 / 100.0000) ^ (365 / 365) - 1 = 0.125, exactly 0.125: days = 365, so the exponent is 1 and CAGR equals the absolute return."
+    },
+    {
+      "id": "G02",
+      "kind": "metric",
+      "title": "1-year CAGR, anniversary has no NAV, lookup rule. Anniversary on a day with no NAV (modelled holiday 2023-11-14)",
+      "scheme_code": 990002,
+      "metric": "cagr_1y",
+      "as_of": "2024-11-14",
+      "rulebook": "2, 0.3 rule 2",
+      "expected": {
+        "value": "0.099428806674882166441859945",
+        "reason": null,
+        "display": "9.94%"
+      },
+      "inputs_used": {
+        "start_requested": "2023-11-14",
+        "start_date": "2023-11-13",
+        "start_nav": "100.0000",
+        "end_date": "2024-11-14",
+        "end_nav": "110.0000",
+        "days": 367
+      },
+      "independent_checks": [
+        {
+          "method": "float_pow",
+          "value": "0.0994288066748823",
+          "rel_diff": "1.343253977609483373528224397E-15"
+        }
+      ],
+      "hand_check": "no NAV on 2023-11-14; last NAV on or before it is on 2023-11-13 (0.3 rule 2). days = 2024-11-14 - 2023-11-13 = 367. (110.0000 / 100.0000) ^ (365 / 367) - 1 = 0.099428806674882166441859945."
+    },
+    {
+      "id": "G03",
+      "kind": "metric",
+      "title": "3-month absolute return from 31 May, start clipped to 29 February. Young scheme: sub-1-year returns, month-end clipping to 29 February",
+      "scheme_code": 990003,
+      "metric": "abs_3m",
+      "as_of": "2024-05-31",
+      "rulebook": "1, 0.4",
+      "expected": {
+        "value": "0.0625",
+        "reason": null,
+        "display": "6.25%"
+      },
+      "inputs_used": {
+        "start_requested": "2024-02-29",
+        "start_date": "2024-02-29",
+        "start_nav": "50.0000",
+        "end_date": "2024-05-31",
+        "end_nav": "53.1250",
+        "days": 92
+      },
+      "independent_checks": [
+        {
+          "method": "fraction",
+          "value": "0.0625",
+          "exact": "1/16",
+          "rel_diff": "0"
+        }
+      ],
+      "hand_check": "NAV on 2024-02-29 used. 53.1250 / 50.0000 - 1 = 0.0625 (not annualised, section 1)."
+    },
+    {
+      "id": "G04",
+      "kind": "metric",
+      "title": "1-week absolute return. Young scheme: sub-1-year returns, month-end clipping to 29 February",
+      "scheme_code": 990003,
+      "metric": "abs_1w",
+      "as_of": "2024-05-31",
+      "rulebook": "1, 0.4",
+      "expected": {
+        "value": "0.021634615384615384615384615",
+        "reason": null,
+        "display": "2.16%"
+      },
+      "inputs_used": {
+        "start_requested": "2024-05-24",
+        "start_date": "2024-05-24",
+        "start_nav": "52.0000",
+        "end_date": "2024-05-31",
+        "end_nav": "53.1250",
+        "days": 7
+      },
+      "independent_checks": [
+        {
+          "method": "fraction",
+          "value": "0.02163461538461538461538461538",
+          "exact": "9/416",
+          "rel_diff": "1.756444444444444444444444445E-26"
+        }
+      ],
+      "hand_check": "NAV on 2024-05-24 used. 53.1250 / 52.0000 - 1 = 0.02163461538461538461538461538 (not annualised, section 1)."
+    },
+    {
+      "id": "G05",
+      "kind": "metric",
+      "title": "1-year CAGR of a scheme under one year old. Young scheme: sub-1-year returns, month-end clipping to 29 February",
+      "scheme_code": 990003,
+      "metric": "cagr_1y",
+      "as_of": "2024-05-31",
+      "rulebook": "2 (under one year old), 0.3 rule 4",
+      "expected": {
+        "value": null,
+        "reason": "insufficient_history",
+        "display": "null"
+      },
+      "inputs_used": {
+        "start_requested": "2023-05-31",
+        "start_date": null,
+        "start_nav": null,
+        "end_date": "2024-05-31",
+        "end_nav": "53.1250",
+        "days": null
+      },
+      "independent_checks": [
+        {
+          "method": "first_nav_date",
+          "first_nav_date": "2024-02-28",
+          "after_start": true
+        }
+      ],
+      "hand_check": "Start requested 2023-05-31. The first NAV is on 2024-02-28, after it: null, insufficient_history (0.3 rule 4)."
+    },
+    {
+      "id": "G06",
+      "kind": "metric",
+      "title": "3-year CAGR over exactly 1,095 days. Three years of exactly 1,095 days",
+      "scheme_code": 990004,
+      "metric": "cagr_3y",
+      "as_of": "2023-03-02",
+      "rulebook": "2, 0.3 rule 1",
+      "expected": {
+        "value": "0.100000000000000000000000000",
+        "reason": null,
+        "display": "10.00%"
+      },
+      "inputs_used": {
+        "start_requested": "2020-03-02",
+        "start_date": "2020-03-02",
+        "start_nav": "20.0000",
+        "end_date": "2023-03-02",
+        "end_nav": "26.6200",
+        "days": 1095
+      },
+      "independent_checks": [
+        {
+          "method": "float_pow",
+          "value": "0.10000000000000009",
+          "rel_diff": "8.999999999999991900000000000E-16"
+        },
+        {
+          "method": "fraction",
+          "value": "0.1",
+          "exact": "1/10",
+          "rel_diff": "0E-26"
+        }
+      ],
+      "hand_check": "NAV on 2020-03-02 used. days = 2023-03-02 - 2020-03-02 = 1095. (26.6200 / 20.0000) ^ (365 / 1095) - 1 = 0.100000000000000000000000000, exactly 0.1 because 1.1 ^ 3 = 1.331 ^ 1."
+    },
+    {
+      "id": "G07",
+      "kind": "metric",
+      "title": "5-year CAGR with only 3 years of history. Three years of exactly 1,095 days",
+      "scheme_code": 990004,
+      "metric": "cagr_5y",
+      "as_of": "2023-03-02",
+      "rulebook": "2, 0.3 rule 4",
+      "expected": {
+        "value": null,
+        "reason": "insufficient_history",
+        "display": "null"
+      },
+      "inputs_used": {
+        "start_requested": "2018-03-02",
+        "start_date": null,
+        "start_nav": null,
+        "end_date": "2023-03-02",
+        "end_nav": "26.6200",
+        "days": null
+      },
+      "independent_checks": [
+        {
+          "method": "first_nav_date",
+          "first_nav_date": "2020-03-02",
+          "after_start": true
+        }
+      ],
+      "hand_check": "Start requested 2018-03-02. The first NAV is on 2020-03-02, after it: null, insufficient_history (0.3 rule 4)."
+    },
+    {
+      "id": "G08",
+      "kind": "metric",
+      "title": "3-year CAGR, the rulebook's worked example (start falls back one day). METRICS.md section 2 worked example",
+      "scheme_code": 990005,
+      "metric": "cagr_3y",
+      "as_of": "2024-12-16",
+      "rulebook": "2 worked example, 0.3 rule 2",
+      "expected": {
+        "value": "0.144432210037628767834576669",
+        "reason": null,
+        "display": "14.44%"
+      },
+      "inputs_used": {
+        "start_requested": "2021-12-16",
+        "start_date": "2021-12-15",
+        "start_nav": "100.0000",
+        "end_date": "2024-12-16",
+        "end_nav": "150.0000",
+        "days": 1097
+      },
+      "independent_checks": [
+        {
+          "method": "float_pow",
+          "value": "0.14443221003762874",
+          "rel_diff": "1.927172385006661127662620756E-16"
+        }
+      ],
+      "hand_check": "no NAV on 2021-12-16; last NAV on or before it is on 2021-12-15 (0.3 rule 2). days = 2024-12-16 - 2021-12-15 = 1097. (150.0000 / 100.0000) ^ (365 / 1097) - 1 = 0.144432210037628767834576669."
+    },
+    {
+      "id": "G09",
+      "kind": "metric",
+      "title": "1-year CAGR, last NAV exactly 7 days before the anniversary (not stale). Stale-start boundary: last NAV exactly 7 and then 8 days before the anniversary",
+      "scheme_code": 990006,
+      "metric": "cagr_1y",
+      "as_of": "2024-11-14",
+      "rulebook": "2, 0.3 rule 3",
+      "expected": {
+        "value": "0.078218780411504809879391295",
+        "reason": null,
+        "display": "7.82%"
+      },
+      "inputs_used": {
+        "start_requested": "2023-11-14",
+        "start_date": "2023-11-07",
+        "start_nav": "100.0000",
+        "end_date": "2024-11-14",
+        "end_nav": "108.0000",
+        "days": 373
+      },
+      "independent_checks": [
+        {
+          "method": "float_pow",
+          "value": "0.07821878041150487",
+          "rel_diff": "7.686211468487319143402858485E-16"
+        }
+      ],
+      "hand_check": "no NAV on 2023-11-14; last NAV on or before it is on 2023-11-07 (0.3 rule 2). days = 2024-11-14 - 2023-11-07 = 373. (108.0000 / 100.0000) ^ (365 / 373) - 1 = 0.078218780411504809879391295."
+    },
+    {
+      "id": "G10",
+      "kind": "metric",
+      "title": "1-year CAGR, last NAV 8 days before the anniversary (stale). Stale-start boundary: last NAV exactly 7 and then 8 days before the anniversary",
+      "scheme_code": 990006,
+      "metric": "cagr_1y",
+      "as_of": "2024-11-15",
+      "rulebook": "2, 0.3 rule 3",
+      "expected": {
+        "value": null,
+        "reason": "stale_start",
+        "display": "null"
+      },
+      "inputs_used": {
+        "start_requested": "2023-11-15",
+        "start_date": null,
+        "start_nav": null,
+        "end_date": "2024-11-15",
+        "end_nav": "108.5000",
+        "days": null
+      },
+      "independent_checks": [
+        {
+          "method": "day_count",
+          "gap_days": 8,
+          "stale": true
+        }
+      ],
+      "hand_check": "Start requested 2023-11-15 (as_of minus the period, section 0.4). The last NAV on or before it is on 2023-11-07, 8 days earlier, which is more than 7: null, stale_start (0.3 rule 3)."
+    },
+    {
+      "id": "G11",
+      "kind": "metric",
+      "title": "SIP XIRR over 12 months; 1sts on weekends and modelled holidays buy at the next NAV. Monthly SIP over 12 months, weekday NAVs with modelled holidays",
+      "scheme_code": 990007,
+      "metric": "sip_xirr_1y",
+      "as_of": "2024-12-16",
+      "rulebook": "4",
+      "expected": {
+        "value": "0.1194460485770468949340283871",
+        "reason": null,
+        "display": "11.94%",
+        "total_invested": "120000",
+        "total_units": "4459.704271420511772550221068",
+        "final_value": "127012.8236204833173334075510",
+        "absolute_gain": "7012.8236204833173334075510"
+      },
+      "inputs_used": {
+        "instalments": [
+          {
+            "scheduled": "2024-01-01",
+            "nav_date": "2024-01-01",
+            "nav": "25.4166",
+            "amount": "10000",
+            "units": "393.4436549341768765295122086"
+          },
+          {
+            "scheduled": "2024-02-01",
+            "nav_date": "2024-02-01",
+            "nav": "25.6872",
+            "amount": "10000",
+            "units": "389.2989504500295867202342022"
+          },
+          {
+            "scheduled": "2024-03-01",
+            "nav_date": "2024-03-01",
+            "nav": "26.2955",
+            "amount": "10000",
+            "units": "380.2932060618737046262668517"
+          },
+          {
+            "scheduled": "2024-04-01",
+            "nav_date": "2024-04-01",
+            "nav": "26.1415",
+            "amount": "10000",
+            "units": "382.5335194996461564944628273"
+          },
+          {
+            "scheduled": "2024-05-01",
+            "nav_date": "2024-05-02",
+            "nav": "26.4121",
+            "amount": "10000",
+            "units": "378.6143472120732543038985919"
+          },
+          {
+            "scheduled": "2024-06-01",
+            "nav_date": "2024-06-03",
+            "nav": "26.6827",
+            "amount": "10000",
+            "units": "374.7746667316276089001487855"
+          },
+          {
+            "scheduled": "2024-07-01",
+            "nav_date": "2024-07-01",
+            "nav": "27.0787",
+            "amount": "10000",
+            "units": "369.2939469029163142986923301"
+          },
+          {
+            "scheduled": "2024-08-01",
+            "nav_date": "2024-08-01",
+            "nav": "27.5616",
+            "amount": "10000",
+            "units": "362.8236386857076512248926042"
+          },
+          {
+            "scheduled": "2024-09-01",
+            "nav_date": "2024-09-02",
+            "nav": "27.6199",
+            "amount": "10000",
+            "units": "362.0577916647055202951495118"
+          },
+          {
+            "scheduled": "2024-10-01",
+            "nav_date": "2024-10-01",
+            "nav": "27.6782",
+            "amount": "10000",
+            "units": "361.2951709287453663894328388"
+          },
+          {
+            "scheduled": "2024-11-01",
+            "nav_date": "2024-11-04",
+            "nav": "28.1611",
+            "amount": "10000",
+            "units": "355.0997652790551505445454901"
+          },
+          {
+            "scheduled": "2024-12-01",
+            "nav_date": "2024-12-02",
+            "nav": "28.5571",
+            "amount": "10000",
+            "units": "350.1756130699545822229848269"
+          }
+        ],
+        "final_nav_date": "2024-12-16",
+        "final_nav": "28.4801"
+      },
+      "independent_checks": [
+        {
+          "method": "fraction",
+          "what": "total_units",
+          "value": "4459.704271420511772550221069",
+          "rel_diff": "2.242301146307798750984651322E-28"
+        },
+        {
+          "method": "fraction",
+          "what": "final_value",
+          "value": "127012.8236204833173334075511",
+          "rel_diff": "7.873220762243807960592312953E-28"
+        },
+        {
+          "method": "float_newton",
+          "what": "xirr",
+          "value": "0.1194460485944664",
+          "rel_diff": "1.458357582435641127756534792E-10"
+        },
+        {
+          "method": "npv_at_rate",
+          "what": "xirr",
+          "npv": "9.012123948614394E-7",
+          "npv_at_rate_minus_1e-9": "0.0000526377746824009419",
+          "npv_at_rate_plus_1e-9": "-0.0000508353497889336894",
+          "sign_change": true
+        }
+      ],
+      "hand_check": "12 instalments of 10000. Scheduled days without a NAV buy at the next NAV date: 2024-05-01 -> 2024-05-02, 2024-06-01 -> 2024-06-03, 2024-09-01 -> 2024-09-02, 2024-11-01 -> 2024-11-04, 2024-12-01 -> 2024-12-02. Units = sum of amount / NAV = 4459.704271420511772550221068; value on 2024-12-16 = units x 28.4801 = 127012.8236204833173334075510. XIRR solves sum CF / (1 + r) ^ (days / 365) = 0: r = 0.1194460485770468949340283871.",
+      "sensitivity": {
+        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the other reading of section 4; see the open question in expert/calc.py).",
+        "xirr_cash_flows_on_scheduled_days": "0.1190038359644313459284603596"
+      }
+    },
+    {
+      "id": "W01",
+      "kind": "worked_example",
+      "title": "METRICS.md section 4 worked example (three explicit instalments, not a trailing period)",
+      "scheme_code": null,
+      "metric": "sip_xirr",
+      "as_of": "2024-04-01",
+      "rulebook": "4 worked example",
+      "expected": {
+        "value": "0.2406749117675281013362109662",
+        "reason": null,
+        "display": "24.07%",
+        "total_invested": "30000",
+        "total_units": "2961.722488038277511961722488",
+        "final_value": "31098.08612440191387559808612",
+        "absolute_gain": "1098.08612440191387559808612"
+      },
+      "inputs_used": {
+        "instalments": [
+          {
+            "scheduled": "2024-01-01",
+            "nav_date": "2024-01-01",
+            "nav": "10.00",
+            "amount": "10000",
+            "units": "1.0E+3"
+          },
+          {
+            "scheduled": "2024-02-01",
+            "nav_date": "2024-02-01",
+            "nav": "11.00",
+            "amount": "10000",
+            "units": "909.0909090909090909090909091"
+          },
+          {
+            "scheduled": "2024-03-01",
+            "nav_date": "2024-03-01",
+            "nav": "9.50",
+            "amount": "10000",
+            "units": "1052.631578947368421052631579"
+          }
+        ],
+        "final_nav_date": "2024-04-01",
+        "final_nav": "10.50"
+      },
+      "independent_checks": [
+        {
+          "method": "fraction",
+          "what": "total_units",
+          "value": "2961.722488038277511961722488",
+          "rel_diff": "0"
+        },
+        {
+          "method": "fraction",
+          "what": "final_value",
+          "value": "31098.08612440191387559808612",
+          "rel_diff": "0"
+        },
+        {
+          "method": "float_newton",
+          "what": "xirr",
+          "value": "0.24067491179713033",
+          "rel_diff": "1.229967363143414844467356582E-10"
+        },
+        {
+          "method": "npv_at_rate",
+          "what": "xirr",
+          "npv": "1.1755115187619348E-7",
+          "npv_at_rate_minus_1e-9": "0.00000408868492040667456",
+          "npv_at_rate_plus_1e-9": "-0.00000385358261247890208",
+          "sign_change": true
+        }
+      ],
+      "hand_check": "3 instalments of 10000. Units = sum of amount / NAV = 2961.722488038277511961722488; value on 2024-04-01 = units x 10.50 = 31098.08612440191387559808612. XIRR solves sum CF / (1 + r) ^ (days / 365) = 0: r = 0.2406749117675281013362109662.",
+      "sensitivity": {
+        "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the NAV date it buys at (the other reading of section 4; see the open question in expert/calc.py).",
+        "xirr_cash_flows_on_scheduled_days": "0.2406749117675281013362109662"
+      }
+    }
+  ]
+}
