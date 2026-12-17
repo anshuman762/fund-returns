@@ -19,7 +19,11 @@ services:
     # Cron schedules run in UTC. 17:30 UTC is 23:00 IST, after AMFI has published the day's NAVs.
     schedule: "30 17 * * *"
     buildCommand: pip install -r requirements.txt
-    startCommand: python -m pipeline.ingest_daily
+    # Two jobs in one cron, so there is no second paid service and no second set of secrets:
+    # the NAV ingest, then AMFI's published returns (raw.amfi_performance). Each runs even if the other fails,
+    # each writes its own raw.ingest_runs row, and the cron fails if either fails.
+    # Runbooks: docs/runbooks/ingest.md and docs/runbooks/amfi-performance.md.
+    startCommand: bash -c 'python -m pipeline.ingest_daily; a=$?; python -m pipeline.amfi_performance; b=$?; exit $(( a != 0 || b != 0 ))'
     envVars:
       - key: DATABASE_URL
         sync: false
