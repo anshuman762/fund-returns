@@ -25,9 +25,11 @@ from psycopg import sql  # noqa: E402
 from psycopg.conninfo import conninfo_to_dict, make_conninfo  # noqa: E402
 
 from engine import compute  # noqa: E402
-from tests.unit.test_engine_compute import AS_OF, write_navs  # noqa: E402
+from tests.unit.test_engine_compute import AS_OF, RUN_DATE, write_navs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+#: --run-date pinned so no output depends on the clock (§0.6 inactive mark).
+PINNED = ["--as-of", AS_OF, "--run-date", RUN_DATE]
 
 
 def _url_for(url: str, dbname: str) -> str:
@@ -90,20 +92,23 @@ def test_db_path_equals_csv_path(loaded_db: tuple[str, Path], tmp_path: Path) ->
     url, navs = loaded_db
     for chunk in ("1000", "2"):
         db_out, csv_out = tmp_path / f"db{chunk}.csv", tmp_path / f"csv{chunk}.csv"
-        assert compute.main(["--as-of", AS_OF, "--out", str(db_out), "--run-id", "r", "--chunk", chunk]) == 0
+        assert compute.main([*PINNED, "--out", str(db_out), "--run-id", "r", "--chunk", chunk]) == 0
         assert (
-            compute.main(
-                ["--as-of", AS_OF, "--navs", str(navs), "--out", str(csv_out), "--run-id", "r", "--chunk", chunk]
-            )
-            == 0
+            compute.main([*PINNED, "--navs", str(navs), "--out", str(csv_out), "--run-id", "r", "--chunk", chunk]) == 0
         )
         assert db_out.read_bytes() == csv_out.read_bytes()
         assert len(db_out.read_bytes().splitlines()) > 1
+        # the 1.3.0 columns come through the DB path too: 104 (last NAV 2024-10-31) is the one inactive scheme
+        with db_out.open(encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        assert list(rows[0]) == compute.OUTPUT_COLUMNS
+        assert {r["scheme_code"] for r in rows if r["inactive"] == "true"} == {"104"}
+        assert any(r["total_invested"] != "" for r in rows)
 
 
 def test_db_path_fixed_as_of_and_scheme_filter(loaded_db: tuple[str, Path], tmp_path: Path) -> None:
     url, navs = loaded_db
-    args = ["--as-of", AS_OF, "--run-id", "r", "--fixed-as-of", "--schemes", "104", "101", "108"]
+    args = [*PINNED, "--run-id", "r", "--fixed-as-of", "--schemes", "104", "101", "108"]
     assert compute.main([*args, "--out", str(tmp_path / "db.csv")]) == 0
     assert compute.main([*args, "--navs", str(navs), "--out", str(tmp_path / "csv.csv")]) == 0
     assert (tmp_path / "db.csv").read_bytes() == (tmp_path / "csv.csv").read_bytes()
@@ -112,8 +117,8 @@ def test_db_path_fixed_as_of_and_scheme_filter(loaded_db: tuple[str, Path], tmp_
 def test_db_run_is_idempotent_and_writes_nothing(loaded_db: tuple[str, Path], tmp_path: Path) -> None:
     url, _ = loaded_db
     before = _db_snapshot(url)
-    assert compute.main(["--as-of", AS_OF, "--out", str(tmp_path / "a.csv")]) == 0
-    assert compute.main(["--as-of", AS_OF, "--out", str(tmp_path / "b.csv")]) == 0
+    assert compute.main([*PINNED, "--out", str(tmp_path / "a.csv")]) == 0
+    assert compute.main([*PINNED, "--out", str(tmp_path / "b.csv")]) == 0
     assert (tmp_path / "a.csv").read_bytes() == (tmp_path / "b.csv").read_bytes()
     assert _db_snapshot(url) == before
 

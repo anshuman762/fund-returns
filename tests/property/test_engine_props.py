@@ -1,6 +1,7 @@
-"""Property tests for engine/metrics.py (METRICS.md 1.2.1 §0, §1, §2, §4).
+"""Property tests for engine/metrics.py (METRICS.md 1.3.0 §0, §1, §2, §4).
 
-- A constant NAV series gives a return of 0 for every metric that has data.
+- A constant NAV series gives a return of 0 for every metric that has data, and SIP totals with a final value equal
+  to the amount invested exactly.
 - Multiplying every NAV by a constant changes no return.
 - Exactly 365 days between the NAVs used: CAGR equals the absolute return.
 - The one-scheme Series path and the vectorised many-scheme path give the same results.
@@ -79,7 +80,30 @@ def test_constant_series_sip_xirr_is_zero_to_bisection_width(navs: pd.Series, le
         r = m.compute_metric(flat, as_of, metric)
         if r.value is not None:
             assert abs(r.value) < 1e-10, (metric, r)
-            assert r.final_value is not None and abs(r.final_value - r.total_invested) <= 1e-9 * r.total_invested
+            assert r.final_value is not None and r.final_value == r.total_invested, (metric, r)  # exactly
+
+
+@FAST
+@given(
+    navs=nav_series(min_years=0.2, max_years=6.5),
+    level=st.floats(min_value=0.0001, max_value=1e6, allow_nan=False, allow_infinity=False),
+    offset=st.integers(0, 40),
+)
+def test_constant_series_sip_totals_are_exact(navs: pd.Series, level: float, offset: int) -> None:
+    """§4 steps 1, 2 and 6 on a flat series: every instalment buys at the final NAV, so whenever totals are reported
+    (with a value, or beside a null XIRR: single date, stale instalment, no root) the final value equals the amount
+    invested exactly and the gain is exactly 0 (§0.5: an expert 0 passes only an engine 0)."""
+    flat = pd.Series(level, index=navs.index)
+    as_of = _as_of(flat, -offset)  # on or up to 40 days after the last NAV: some stale_start, some not
+    for metric in m.SIP_PERIODS:
+        r = m.compute_metric(flat, as_of, metric)
+        if r.total_invested is None:
+            assert r.final_value is None and r.absolute_gain is None, (metric, r)
+            assert r.reason in {m.INSUFFICIENT_HISTORY, m.STALE_START, m.NO_NAV_ON_OR_AFTER}, (metric, r)
+            continue
+        assert r.final_value == r.total_invested, (metric, r)
+        assert r.absolute_gain == 0.0, (metric, r)
+        assert r.total_invested == 10_000.0 * r.instalments, (metric, r)
 
 
 # ----------------------------------------------------------------------------------------------------------------------

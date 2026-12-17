@@ -8,8 +8,11 @@ every golden ``(scheme_code, metric, as_of)`` with the engine. Expected values i
 the comparison is the sign-off's job. With ``--all-metrics`` every core metric is also computed for each golden
 ``(scheme_code, as_of)`` pair, so the sign-off checks more rows than the golden cases alone.
 
-Output columns are those of :mod:`engine.compute`: ``scheme_code, metric, as_of, value, reason, metrics_version,
-run_id``. NAVs are read from the CSV text with one correct rounding to float64.
+Output columns are those of :mod:`engine.compute` (``scheme_code, metric, as_of, value, reason, metrics_version,
+run_id``, then ``total_invested, final_value, gain, inactive``). The SIP totals (METRICS.md §4 step 6) are filled as
+in the nightly batch; ``inactive`` (§0.6) is left empty because the golden set has no run date. The sign-off reads
+columns by name, so the appended columns do not change what it compares. NAVs are read from the CSV text with one
+correct rounding to float64.
 """
 
 from __future__ import annotations
@@ -37,7 +40,7 @@ def golden_outputs(golden: Path, all_metrics: bool = False) -> pd.DataFrame:
         panel = NavPanel.from_frame(read_navs(ROOT / nav_file, header=True))
         keys = group[["scheme_code", "as_of"]].drop_duplicates()
         metrics = list(METRICS) if all_metrics else sorted(set(group["metric"]))
-        out = compute_many(panel, keys["scheme_code"].astype(int), keys["as_of"], metrics)
+        out = compute_many(panel, keys["scheme_code"].astype(int), keys["as_of"], metrics, details=True)
         if not all_metrics:
             wanted = set(zip(group["scheme_code"].astype(int), group["metric"], group["as_of"], strict=True))
             mask = [

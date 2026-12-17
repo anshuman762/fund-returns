@@ -410,6 +410,92 @@ def test_compute_many_reason_is_none_never_nan() -> None:
     assert out["reason"].tolist() == [m.STALE_INSTALMENT] and out["value"].isna().all()
 
 
+class TestSipTotalsBesideNullXirr:
+    """§4 "Totals when the XIRR is null" (1.3.0): total invested, final value and gain are reported for
+    xirr_undefined_single_date, stale_instalment and xirr_no_root_in_bracket, and left empty for insufficient_history,
+    stale_start and no_nav_on_or_after. Final value V = Σ amount / nᵢ × NAV(as_of) (steps 1 and 2)."""
+
+    @staticmethod
+    def _by_hand(navs: pd.Series, as_of: str, scheduled: list[date]) -> tuple[float, float]:
+        bought = [navs.index[navs.index >= pd.Timestamp(s)][0] for s in scheduled]
+        end = navs[navs.index <= pd.Timestamp(as_of)].iloc[-1]
+        return 10_000.0 * len(scheduled), sum(10_000 / navs[b] for b in bought) * end
+
+    @staticmethod
+    def _assert_totals(r: m.MetricResult, invested: float, final: float) -> None:
+        assert r.total_invested == invested and r.instalments == invested / 10_000
+        assert r.final_value == pytest.approx(final, rel=1e-12)
+        assert r.absolute_gain == r.final_value - r.total_invested  # step 6, exactly
+
+    def test_stale_instalment_reports_totals(self) -> None:
+        navs = _without(_business_days("2023-06-01", "2024-12-16"), "2024-04-01", "2024-04-08")
+        r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
+        assert r.value is None and r.reason == m.STALE_INSTALMENT
+        self._assert_totals(r, *self._by_hand(navs, "2024-12-16", [date(2024, k, 1) for k in range(1, 13)]))
+
+    def test_single_date_final_value_equals_invested_exactly(self) -> None:
+        # G12 shape: 12 instalments, 2023-07-01 to 2024-06-01, all buy at 11.0 on 2024-06-14, the final NAV.
+        for start, end in [(10.0, 11.0), (10.0, 3.0), (1.2345, 98.7654), (7.0, 0.3)]:
+            r = m.sip_xirr(series({"2023-06-09": start, "2024-06-14": end}), "2024-06-14", "sip_xirr_1y")
+            assert r.value is None and r.reason == m.XIRR_UNDEFINED_SINGLE_DATE
+            assert r.instalments == 12 and r.total_invested == 120_000.0
+            assert r.final_value == 120_000.0, (end, r.final_value)  # exactly, not approximately
+            assert r.absolute_gain == 0.0, (end, r.absolute_gain)
+
+    def test_no_root_reports_totals(self) -> None:
+        days = pd.bdate_range("2023-11-01", "2024-12-16")
+        navs = pd.Series(np.geomspace(1.0, 1e6, len(days)), index=days)
+        r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
+        assert r.value is None and r.reason == m.XIRR_NO_ROOT
+        self._assert_totals(r, *self._by_hand(navs, "2024-12-16", [date(2024, k, 1) for k in range(1, 13)]))
+
+    def test_value_present_reports_totals(self) -> None:
+        navs = _business_days("2023-06-01", "2024-12-16")
+        r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
+        assert r.value is not None and r.reason is None
+        self._assert_totals(r, *self._by_hand(navs, "2024-12-16", [date(2024, k, 1) for k in range(1, 13)]))
+
+    @pytest.mark.parametrize(
+        ("navs", "as_of", "reason"),
+        [
+            (_business_days("2024-01-02", "2024-12-16"), "2024-12-16", m.INSUFFICIENT_HISTORY),
+            (_business_days("2023-06-01", "2024-11-29"), "2024-12-16", m.STALE_START),
+            (_business_days("2023-06-01", "2024-11-29"), "2024-12-05", m.NO_NAV_ON_OR_AFTER),
+        ],
+        ids=["insufficient_history", "stale_start", "no_nav_on_or_after"],
+    )
+    def test_incomplete_line_up_reports_nothing(self, navs: pd.Series, as_of: str, reason: str) -> None:
+        r = m.sip_xirr(navs, as_of, "sip_xirr_1y")
+        assert r.value is None and r.reason == reason
+        assert (r.total_invested, r.final_value, r.absolute_gain, r.instalments) == (None, None, None, None)
+
+    @pytest.mark.parametrize("metric", [*m.ABSOLUTE_PERIODS, *m.CAGR_PERIODS])
+    def test_non_sip_metrics_never_report_totals(self, metric: str) -> None:
+        navs = _business_days("2017-01-02", "2024-12-16")
+        for as_of in ("2024-12-16", "2017-03-01", "2025-06-01"):  # a value, insufficient history, stale start
+            r = m.compute_metric(navs, as_of, metric)
+            assert (r.total_invested, r.final_value, r.absolute_gain, r.instalments) == (None, None, None, None)
+
+    def test_compute_many_totals_match_compute_metric(self) -> None:
+        cases = {
+            1: (_without(_business_days("2023-06-01", "2024-12-16"), "2024-04-01", "2024-04-08"), "2024-12-16"),
+            2: (series({"2023-06-09": 10.0, "2024-06-14": 11.0}), "2024-06-14"),
+            3: (_business_days("2024-01-02", "2024-12-16"), "2024-12-16"),
+            4: (_business_days("2023-06-01", "2024-12-16"), "2024-12-16"),
+        }
+        frame = pd.concat(
+            [pd.DataFrame({"scheme_code": c, "nav_date": s.index, "nav": s.to_numpy()}) for c, (s, _) in cases.items()]
+        )
+        panel = m.NavPanel.from_frame(frame)
+        out = m.compute_many(panel, list(cases), [a for _, a in cases.values()], m.METRICS, details=True)
+        for row in out.itertuples():
+            r = m.compute_metric(cases[row.scheme_code][0], cases[row.scheme_code][1], row.metric)
+            for key in ("total_invested", "final_value", "absolute_gain"):
+                got = getattr(row, key)
+                want = getattr(r, key)
+                assert (math.isnan(got) and want is None) or got == want, (row.scheme_code, row.metric, key)
+
+
 def test_sip_scheme_younger_than_period_is_insufficient_history() -> None:
     navs = _business_days("2023-12-18", "2024-12-16")  # first NAV after as_of − 1 year (2023-12-16)
     r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
