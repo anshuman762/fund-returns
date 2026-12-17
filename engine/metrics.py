@@ -404,13 +404,15 @@ def _sip(panel: NavPanel, pos: np.ndarray, as_of: np.ndarray, metric: str) -> di
     - Final NAV: the lookup rule on as_of (§0.3); a null there gives its reason.
     - Each instalment buys at the NAV on its scheduled day or, if none, at the next NAV date. If that next NAV is
       after as_of (only when as_of has no NAV), the result is null ``no_nav_on_or_after``.
+    - If every cash flow falls on one date, the result is null ``xirr_undefined_single_date``, detected before
+      solving (1.3.0) **[owner 2026-12-17]**.
     - If any instalment buys more than 7 calendar days after its scheduled day, the result is null
       ``stale_instalment``; exactly 7 days late still counts (1.3.0, reverses 1.2.1's "no limit")
       **[owner 2026-12-17]**.
-    - If every cash flow falls on one date, the result is null ``xirr_undefined_single_date``, detected before
-      solving (1.3.0) **[owner 2026-12-17]**.
-    - Null reasons are checked in this order (1.3.0): insufficient_history (or the as_of lookup's own reason),
-      no_nav_on_or_after, stale_instalment, xirr_undefined_single_date, then the solve (xirr_no_root_in_bracket).
+    - Null reasons are checked in this order (§4 "Null results", 1.3.0): insufficient_history, the as_of lookup's
+      own reason (§0.3), no_nav_on_or_after, xirr_undefined_single_date, stale_instalment, then the solve
+      (xirr_no_root_in_bracket). Single-date comes before stale because a fund with no NAVs for a whole year
+      (every instalment buying on as_of, so also late) is "undefined" by the owner's answer.
     - Units = 10,000 / NAV at full precision (step 1); V = Σ units × NAV(as_of) (step 2).
     - Cash flows: −10,000 on the NAV date each instalment bought at **[owner 2026-12-17]**, +V on as_of (step 3).
     - XIRR by :func:`xirr_matrix` (steps 4 and 5); also total invested, final value and gain (step 6).
@@ -434,15 +436,15 @@ def _sip(panel: NavPanel, pos: np.ndarray, as_of: np.ndarray, metric: str) -> di
     reason[missing] = NO_NAV_ON_OR_AFTER
     null |= missing
 
-    late = ~null & (real & (bought_day - sched > STALE_DAYS)).any(axis=1)
-    reason[late] = STALE_INSTALMENT
-    null |= late
-
     # Every instalment bought on or before as_of (checked above) and the final flow is on as_of, so all cash flows
     # share one date exactly when the earliest instalment (the first) buys on as_of.
     single = ~null & (bought_day[:, 0] == as_of)  # the first instalment is always real
     reason[single] = XIRR_UNDEFINED_SINGLE_DATE
     null |= single
+
+    late = ~null & (real & (bought_day - sched > STALE_DAYS)).any(axis=1)
+    reason[late] = STALE_INSTALMENT
+    null |= late
 
     idx = np.flatnonzero(~null)
     if len(idx):
