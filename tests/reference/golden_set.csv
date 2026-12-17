@@ -10,3 +10,6 @@ G08,990005,cagr_3y,2024-12-16,0.144432210037628767834576669,,tests/reference/gol
 G09,990006,cagr_1y,2024-11-14,0.078218780411504809879391295,,tests/reference/golden/navs.csv
 G10,990006,cagr_1y,2024-11-15,,stale_start,tests/reference/golden/navs.csv
 G11,990007,sip_xirr_1y,2024-12-16,0.1194460485770468949340283871,,tests/reference/golden/navs.csv
+G12,990008,sip_xirr_1y,2024-06-14,,xirr_undefined_single_date,tests/reference/golden/navs.csv
+G13,990009,sip_xirr_1y,2024-12-16,0.1244760368394418037496507168,,tests/reference/golden/navs.csv
+G14,990010,sip_xirr_1y,2024-12-16,,stale_instalment,tests/reference/golden/navs.csv

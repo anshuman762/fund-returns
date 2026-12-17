@@ -13,8 +13,9 @@ Functions added after Excel 2007 are written with the ``_xlfn.`` prefix the file
 - ``Point to point``: start date by ``EDATE`` (calendar offset with month-end clipping, §0.4) or ``as_of − 7``;
   the NAV date actually used by ``MAXIFS`` (last NAV on or before, §0.3); the stale and insufficient-history rules;
   absolute return ``=end/start−1`` (§1) and CAGR ``=POWER(end/start, 365/days)−1`` (§2).
-- ``SIP``: scheduled 1sts by ``EDATE``; the buy date by ``MINIFS`` (next NAV on or after, §4); units, final value
-  and ``=XIRR(...)`` (§4).
+- ``SIP``: scheduled 1sts by ``EDATE``; the buy date by ``MINIFS`` (next NAV on or after, §4); days late; the null
+  rules ``xirr_undefined_single_date`` (every cash-flow date equal) and ``stale_instalment`` (more than 7 days late);
+  units, final value and ``=XIRR(...)`` (§4).
 
 Each row also carries expert.calc's value as a number and a relative-difference formula. The workbook is a build
 output (``*.xlsx`` is git-ignored); rebuild it from this script.
@@ -67,7 +68,9 @@ def build(path: Path = OUT) -> dict[str, list[tuple[str, str, str]]]:
             "earlier gives stale_start; none at all gives insufficient_history.",
             "Section 0.4: calendar offsets use EDATE, which clips to month end like the rulebook.",
             "Section 4: a SIP instalment buys at the first NAV on or after its scheduled day (MINIFS).",
-            "Scheme codes 990001-990007 are synthetic, not AMFI codes. W01 is the METRICS.md section 4 example.",
+            "Section 4 (1.3.0): all cash flows on one date gives xirr_undefined_single_date; otherwise an instalment",
+            "more than 7 days late gives stale_instalment; in both cases XIRR is not computed.",
+            "Scheme codes 990001-990010 are synthetic, not AMFI codes. W01 is the METRICS.md section 4 example.",
             "Built by: python -m expert.build_workbench",
         ],
         start=1,
@@ -184,7 +187,8 @@ def build(path: Path = OUT) -> dict[str, list[tuple[str, str, str]]]:
             sip.cell(row=row + 4, column=2, value=f"=EDATE({as_of},-{12 * years})").number_format = DATE_FMT
         hdr = row + 6
         for j, h in enumerate(
-            ["#", "Scheduled", "Buy date (next NAV)", "NAV", "Units", "Cash flow date", "Cash flow"], start=1
+            ["#", "Scheduled", "Buy date (next NAV)", "NAV", "Units", "Cash flow date", "Cash flow", "Days late"],
+            start=1,
         ):
             sip.cell(row=hdr, column=j, value=h).font = BOLD
         first = hdr + 1
@@ -207,6 +211,7 @@ def build(path: Path = OUT) -> dict[str, list[tuple[str, str, str]]]:
             sip.cell(row=r, column=5, value=f"={amount}/D{r}")
             sip.cell(row=r, column=6, value=f"=C{r}")
             sip.cell(row=r, column=7, value=f"=-{amount}")
+            sip.cell(row=r, column=8, value=f"=C{r}-B{r}")
             for col in (2, 3, 6):
                 sip.cell(row=r, column=col).number_format = DATE_FMT
         last = first + len(inst) - 1
@@ -220,29 +225,52 @@ def build(path: Path = OUT) -> dict[str, list[tuple[str, str, str]]]:
         for col in (3, 6):
             sip.cell(row=fin, column=col).number_format = DATE_FMT
         out = fin + 2
+        expected = c["expected"]["value"]
+        pos = {
+            name: out + k
+            for k, name in enumerate(
+                ["next", "count", "invested", "units", "final", "reason", "xirr", "display", "calc", "calc_reason"]
+                + ["rel", "match"]
+            )
+        }
+        rs = f"B{pos['reason']}"
         labels = [
             ("Next 1st after the last instalment is after as of", f"=EDATE(B{last},1)>{as_of}"),
             ("Instalments", f"=COUNT(G{first}:G{last})"),
             ("Total invested", f"=-SUM(G{first}:G{last})"),
             ("Total units", f"=E{fin}"),
             ("Final value", f"=G{fin}"),
-            ("XIRR (Excel)", f"=XIRR(G{first}:G{fin},F{first}:F{fin})"),
-            ("Display % (Excel)", f"=ROUND(B{out + 5}*100,2)"),
-            ("calc.py XIRR", float(c["expected"]["value"])),
-            ("Rel diff", f"=ABS(B{out + 5}/B{out + 7}-1)"),
-            ("Match", f'=IF(B{out + 8}<=0.0000001,"MATCH","DIFF")'),
+            (
+                "Reason (Excel)",
+                f'=IF(MIN(F{first}:F{fin})=MAX(F{first}:F{fin}),"xirr_undefined_single_date",'
+                f'IF(MAX(H{first}:H{last})>7,"stale_instalment",""))',
+            ),
+            ("XIRR (Excel)", f'=IF({rs}<>"","",XIRR(G{first}:G{fin},F{first}:F{fin}))'),
+            ("Display % (Excel)", f'=IF({rs}<>"","null",ROUND(B{pos["xirr"]}*100,2))'),
+            ("calc.py XIRR", float(expected) if expected is not None else None),
+            ("calc.py reason", c["expected"]["reason"] or ""),
+            (
+                "Rel diff",
+                f'=IF(OR({rs}<>"",B{pos["calc_reason"]}<>""),IF({rs}=B{pos["calc_reason"]},0,1),'
+                f"ABS(B{pos['xirr']}/B{pos['calc']}-1))",
+            ),
+            ("Match", f'=IF(B{pos["rel"]}<=0.0000001,"MATCH","DIFF")'),
         ]
         for k, (label, formula) in enumerate(labels):
             sip.cell(row=out + k, column=1, value=label)
             sip.cell(row=out + k, column=2, value=formula)
         checks["SIP"] += [
-            (c["id"], f"B{out + 5}", c["expected"]["value"]),
-            (c["id"], f"B{out + 3}", c["expected"]["total_units"]),
-            (c["id"], f"B{out + 4}", c["expected"]["final_value"]),
-            (c["id"], f"B{out + 1}", str(len(inst))),
+            (c["id"], f"B{pos['xirr']}", expected or ""),
+            (c["id"], f"B{pos['reason']}", c["expected"]["reason"] or ""),
+            (c["id"], f"B{pos['count']}", str(len(inst))),
         ]
+        if expected is not None:
+            checks["SIP"] += [
+                (c["id"], f"B{pos['units']}", c["expected"]["total_units"]),
+                (c["id"], f"B{pos['final']}", c["expected"]["final_value"]),
+            ]
         if c["id"] != "W01":  # the worked example lists its dates explicitly; the schedule rule does not apply
-            checks["SIP"].append((c["id"], f"B{out}", "True"))
+            checks["SIP"].append((c["id"], f"B{pos['next']}", "True"))
         row = out + len(labels) + 2
 
     for sheet in (ws, sip, navs_ws):

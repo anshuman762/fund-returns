@@ -62,6 +62,16 @@ def test_independent_checks_agree(case):
             assert check["stale"] is True and exp["reason"] == calc.STALE_START
         elif check["method"] == "first_nav_date":
             assert exp["reason"] == calc.INSUFFICIENT_HISTORY
+        elif check["method"] == "lateness_days":
+            # A SIP's largest delay decides stale_instalment, unless all cash flows are on one date (checked first).
+            if exp["reason"] != calc.SINGLE_DATE:
+                assert check["stale"] == (exp["reason"] == calc.STALE_INSTALMENT), check
+            assert check["stale"] == (check["max_days_late"] > 7)
+        elif check["method"] == "cash_flow_dates":
+            assert check["single_date"] is True and len(check["distinct_dates"]) == 1
+            assert exp["reason"] == calc.SINGLE_DATE and exp["value"] is None
+        else:
+            raise AssertionError(f"unknown check method {check['method']!r}")
 
 
 def test_golden_set_csv_matches_cases():
@@ -85,6 +95,15 @@ def test_golden_covers_the_required_cases():
     assert g06["metric"] == "cagr_3y" and g06["expected"]["value"] is not None
     inst = g11["inputs_used"]["instalments"]
     assert len(inst) == 12 and any(i["scheduled"] != i["nav_date"] for i in inst)
+    # METRICS.md 1.3.0 section 4: single-date null, the 7-day boundary that still counts, and a stale instalment.
+    g12, g13, g14, w02 = (by_id[k] for k in ("G12", "G13", "G14", "W02"))
+    assert g12["kind"] == "metric" and g12["expected"]["reason"] == calc.SINGLE_DATE
+    assert {i["nav_date"] for i in g12["inputs_used"]["instalments"]} == {g12["as_of"]}
+    assert g13["expected"]["value"] is not None
+    assert max(D(i["nav_date"]) - D(i["scheduled"]) for i in g13["inputs_used"]["instalments"]).days == 7
+    assert g14["expected"]["reason"] == calc.STALE_INSTALMENT
+    assert max(D(i["nav_date"]) - D(i["scheduled"]) for i in g14["inputs_used"]["instalments"]).days == 8
+    assert w02["expected"]["reason"] == calc.SINGLE_DATE
 
 
 # --- METRICS.md worked examples -----------------------------------------------------------------------------------
@@ -171,6 +190,41 @@ def test_sip_schedule_inclusive_ends():
 def test_sip_needs_full_history():
     series = make_golden.series_for(990007)  # starts 2023-11-01
     assert calc.sip_xirr(series, D("2024-12-16"), "sip_xirr_3y").reason == calc.INSUFFICIENT_HISTORY
+
+
+def test_sip_single_date_is_null_not_minus_099():
+    """1.3.0 section 4: all cash flows on one date gives null, xirr_undefined_single_date (1.2.1 returned -0.99)."""
+    series = [(D("2024-04-01"), Decimal("10.50"))]
+    r = calc.sip_on_dates(series, [D("2024-04-01")], D("2024-04-01"))
+    assert r.value is None and r.reason == calc.SINGLE_DATE
+    with pytest.raises(ValueError):
+        calc.xirr([(D("2024-04-01"), Decimal(-10000)), (D("2024-04-01"), Decimal(10000))])
+
+
+def test_sip_null_order():
+    """1.3.0 section 4 "Null results": no_nav_on_or_after, then single date, then stale_instalment."""
+    series = [(D("2023-06-09"), Decimal("10")), (D("2024-06-14"), Decimal("11"))]
+    # Every instalment buys on 2024-06-14 (also more than 7 days late): single date wins.
+    assert calc.sip_xirr(series, D("2024-06-14"), "sip_xirr_1y").reason == calc.SINGLE_DATE
+    # As of 2024-06-20 (no NAV that day) the final value is dated 2024-06-20, so the dates differ: stale_instalment.
+    assert calc.sip_xirr(series, D("2024-06-20"), "sip_xirr_1y").reason == calc.STALE_INSTALMENT
+    # The 2024-07-01 instalment has no NAV up to as_of 2024-07-03: no_nav_on_or_after wins over everything after it.
+    later = [(D("2023-06-09"), Decimal("10")), (D("2024-06-28"), Decimal("11"))]
+    assert calc.sip_xirr(later, D("2024-07-03"), "sip_xirr_1y").reason == calc.NO_NAV_AFTER
+    # Two buy dates (not single), one instalment 8 days late: stale_instalment.
+    two = [(D("2024-01-01"), Decimal("10")), (D("2024-02-09"), Decimal("10.2")), (D("2024-03-01"), Decimal("10.4"))]
+    r = calc.sip_on_dates(two, [D("2024-01-01"), D("2024-02-01")], D("2024-03-01"))
+    assert r.reason == calc.STALE_INSTALMENT and r.value is None
+    # The same with the February NAV exactly 7 days late: counts, and the XIRR is a number.
+    ok = [(D("2024-01-01"), Decimal("10")), (D("2024-02-08"), Decimal("10.2")), (D("2024-03-01"), Decimal("10.4"))]
+    r = calc.sip_on_dates(ok, [D("2024-01-01"), D("2024-02-01")], D("2024-03-01"))
+    assert r.reason is None and r.value is not None
+
+
+def test_inactive_boundary():
+    """1.3.0 section 0.6: inactive when the last NAV is more than 7 days before the run date."""
+    assert not calc.is_inactive(D("2026-12-10"), D("2026-12-17"))  # exactly 7 days
+    assert calc.is_inactive(D("2026-12-09"), D("2026-12-17"))  # 8 days
 
 
 def test_display_rounds_half_up():
