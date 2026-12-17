@@ -416,6 +416,10 @@ def _sip(panel: NavPanel, pos: np.ndarray, as_of: np.ndarray, metric: str) -> di
     - Units = 10,000 / NAV at full precision (step 1); V = Σ units × NAV(as_of) (step 2).
     - Cash flows: −10,000 on the NAV date each instalment bought at **[owner 2026-12-17]**, +V on as_of (step 3).
     - XIRR by :func:`xirr_matrix` (steps 4 and 5); also total invested, final value and gain (step 6).
+    - Totals beside a null XIRR (§4 "Totals when the XIRR is null", 1.3.0) **[owner 2026-12-17]**: total invested,
+      final value and gain (with the instalment count and the dates and NAVs used) are reported for
+      ``xirr_undefined_single_date``, ``stale_instalment`` and ``xirr_no_root_in_bracket``, and left empty for
+      ``insufficient_history``, ``stale_start`` and ``no_nav_on_or_after``.
     """
     n = len(pos)
     years = SIP_PERIODS[metric]
@@ -435,6 +439,9 @@ def _sip(panel: NavPanel, pos: np.ndarray, as_of: np.ndarray, metric: str) -> di
     missing = ~null & (real & ((fwd < 0) | (bought_day > as_of[:, None]))).any(axis=1)
     reason[missing] = NO_NAV_ON_OR_AFTER
     null |= missing
+    # §4 "Totals when the XIRR is null" (1.3.0): every instalment has a NAV and NAV(as_of) passes the lookup rule, so
+    # total invested, final value and gain are reported even if a later rule (4 to 6) makes the rate null.
+    totals = ~null
 
     # Every instalment bought on or before as_of (checked above) and the final flow is on as_of, so all cash flows
     # share one date exactly when the earliest instalment (the first) buys on as_of.
@@ -446,26 +453,34 @@ def _sip(panel: NavPanel, pos: np.ndarray, as_of: np.ndarray, metric: str) -> di
     reason[late] = STALE_INSTALMENT
     null |= late
 
-    idx = np.flatnonzero(~null)
+    idx = np.flatnonzero(totals)
     if len(idx):
         real_ok = real[idx]
         nav_bought = np.where(real_ok, panel.navs[np.maximum(fwd[idx], 0)], 1.0)
-        units = np.where(real_ok, SIP_AMOUNT / nav_bought, 0.0)
         end_nav = panel.navs[e[idx]]
-        final_value = units.sum(axis=1) * end_nav
+        # Steps 1 and 2, V = (Σ amount / nᵢ) × NAV(as_of), evaluated as Σ amount × (NAV(as_of) / nᵢ): the same value
+        # in exact arithmetic, and exact in float64 when nᵢ = NAV(as_of), so a SIP whose every instalment buys at the
+        # final NAV (a flat series, or every cash flow on as_of) has a final value of exactly the amount invested and a
+        # gain of exactly 0, as §4 says it does (§0.5: an expert value of 0 passes only an engine value of exactly 0).
+        growth = np.where(real_ok, end_nav[:, None] / nav_bought, 0.0)
+        final_value = (SIP_AMOUNT * growth).sum(axis=1)
         count = real_ok.sum(axis=1)
         d0 = bought_day[idx, 0]  # the first instalment is always real and the earliest cash flow
-        flow_days = np.column_stack([np.where(real_ok, bought_day[idx], d0[:, None]), as_of[idx]])
-        flows = np.column_stack([np.where(real_ok, -SIP_AMOUNT, 0.0), final_value])
-        rate = xirr_matrix((flow_days - d0[:, None]) / YEAR_DAYS, flows)
-        out["value"][idx] = rate
-        reason[idx[np.isnan(rate)]] = XIRR_NO_ROOT
         out["start_date"][idx], out["start_nav"][idx] = d0, nav_bought[:, 0]
         out["end_date"][idx], out["end_nav"][idx] = panel.days[e[idx]], end_nav
         out["instalments"][idx] = count
         out["total_invested"][idx] = SIP_AMOUNT * count
         out["final_value"][idx] = final_value
         out["absolute_gain"][idx] = final_value - SIP_AMOUNT * count
+        # Steps 4 and 5 only where rules 4 and 5 did not already make the rate null.
+        solve = ~null[idx]
+        if solve.any():
+            sub = idx[solve]
+            flow_days = np.column_stack([np.where(real_ok[solve], bought_day[sub], d0[solve, None]), as_of[sub]])
+            flows = np.column_stack([np.where(real_ok[solve], -SIP_AMOUNT, 0.0), final_value[solve]])
+            rate = xirr_matrix((flow_days - d0[solve, None]) / YEAR_DAYS, flows)
+            out["value"][sub] = rate
+            reason[sub[np.isnan(rate)]] = XIRR_NO_ROOT
     out["reason"] = reason
     return out
 
@@ -496,7 +511,8 @@ def compute_many(
     """Every metric in ``metrics`` for each (scheme_code, as_of) pair. One row per pair and metric.
 
     Columns: ``scheme_code, metric, as_of, value, reason`` (value is a fraction, NaN when null), plus the inputs
-    actually used (the reconciliation line-up) when ``details`` is true.
+    actually used (the reconciliation line-up) and the SIP totals (§4 step 6: ``total_invested, final_value,
+    absolute_gain``, NaN where not reported) when ``details`` is true.
     """
     codes = np.asarray(list(scheme_codes), dtype=np.int64)
     as_of_list = list(as_of)
@@ -584,7 +600,8 @@ def compute_metric(navs: pd.Series, as_of: object, metric: str) -> MetricResult:
         end_date=day("end_date"),
         end_nav=num("end_nav"),
         days=int(res["days"][0]) if value is not None and not sip else None,
-        instalments=int(res["instalments"][0]) if value is not None and sip else None,
+        # A SIP reports its instalment count whenever it reports totals (§4, 1.3.0), even with a null XIRR.
+        instalments=int(res["instalments"][0]) if sip and not np.isnan(res["total_invested"][0]) else None,
         total_invested=num("total_invested"),
         final_value=num("final_value"),
         absolute_gain=num("absolute_gain"),

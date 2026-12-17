@@ -4,8 +4,15 @@
     python -m engine.compute --as-of 2026-12-16 --schemes 119551 120503
     python -m engine.compute --as-of 2026-12-16 --navs navs.csv --out metrics.csv  # NAVs from a CSV instead
 
-Output: CSV with ``scheme_code, metric, as_of, value, reason, metrics_version, run_id``, one row per scheme and
-metric. ``value`` is a fraction at full float64 precision (0.125 for 12.50%), empty when null; ``reason`` says why.
+Output: CSV with ``scheme_code, metric, as_of, value, reason, metrics_version, run_id, total_invested, final_value,
+gain, inactive``, one row per scheme and metric. ``value`` is a fraction at full float64 precision (0.125 for 12.50%),
+empty when null; ``reason`` says why. Numbers are Python's shortest round-trip float text.
+
+- ``total_invested, final_value, gain`` (rupees): METRICS.md §4 step 6 for SIP metrics. Also filled when only the XIRR
+  is null (``xirr_undefined_single_date``, ``stale_instalment``, ``xirr_no_root_in_bracket``); empty for
+  ``insufficient_history``, ``stale_start`` and ``no_nav_on_or_after`` and for every non-SIP metric (§4, 1.3.0).
+- ``inactive``: ``true`` when the scheme's last NAV (the latest NAV read, on or before ``--as-of``) is more than 7
+  calendar days before ``--run-date`` (default: today in IST), else ``false``; exactly 7 days is active (§0.6, 1.3.0).
 
 The as-of date (METRICS.md §0.2): by default each scheme's ``as_of`` is its latest NAV date on or before
 ``--as-of``, and a scheme with no NAV by then gets no rows. With ``--fixed-as-of`` every scheme is computed as of
@@ -23,51 +30,124 @@ import os
 import sys
 import time
 from collections.abc import Iterable, Iterator, Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 
-from engine.metrics import METRICS, METRICS_VERSION, NavPanel, compute_many, to_days
+from engine.metrics import METRICS, METRICS_VERSION, STALE_DAYS, NavPanel, compute_many, to_days
 
-OUTPUT_COLUMNS = ["scheme_code", "metric", "as_of", "value", "reason", "metrics_version", "run_id"]
+#: The first seven columns are those of METRICS.md 1.2.1 and earlier, in the same order; 1.3.0 appends four.
+OUTPUT_COLUMNS = [
+    "scheme_code",
+    "metric",
+    "as_of",
+    "value",
+    "reason",
+    "metrics_version",
+    "run_id",
+    "total_invested",
+    "final_value",
+    "gain",
+    "inactive",
+]
 DEFAULT_CHUNK = 1000
+#: METRICS.md §0.6: the run date is the IST date of the pipeline run.
+IST = ZoneInfo("Asia/Kolkata")
+#: METRICS.md §0.6: inactive when the last NAV is more than this many calendar days before the run date (same 7 days
+#: as §0.3 and §4).
+INACTIVE_DAYS = STALE_DAYS
+#: SIP totals in the output, frame column -> CSV column (METRICS.md §4 step 6).
+TOTALS = {"total_invested": "total_invested", "final_value": "final_value", "absolute_gain": "gain"}
+
+
+def today_ist() -> date:
+    """METRICS.md §0.6: the run date, the current date in IST."""
+    return datetime.now(IST).date()
+
+
+def inactive_flags(panel: NavPanel, pos: np.ndarray, as_of_day: int, run_date: date) -> np.ndarray:
+    """METRICS.md §0.6: per scheme position, whether its last NAV is more than 7 calendar days before ``run_date``.
+
+    The last NAV is the scheme's latest NAV in ``panel`` on or before ``as_of_day``. Exactly 7 days is active. Returns
+    an object array of True/False, or None for a scheme with no NAV by ``as_of_day`` (it has no last NAV).
+    """
+    i = panel.last_on_or_before(pos, np.full(len(pos), as_of_day, np.int64))
+    run_day = int(to_days([run_date])[0])
+    gap = run_day - panel.days[np.maximum(i, 0)] if len(panel.days) else np.zeros(len(pos), np.int64)
+    flags = (gap > INACTIVE_DAYS).astype(object)
+    flags[i < 0] = None
+    return flags
 
 
 def compute_panel(
-    panel: NavPanel, as_of: date, metrics: Sequence[str] = METRICS, fixed_as_of: bool = False
+    panel: NavPanel,
+    as_of: date,
+    metrics: Sequence[str] = METRICS,
+    fixed_as_of: bool = False,
+    run_date: date | None = None,
 ) -> pd.DataFrame:
-    """Every metric for every scheme in ``panel``. METRICS.md §0.2 picks each scheme's as_of (see module doc)."""
+    """Every metric for every scheme in ``panel``. METRICS.md §0.2 picks each scheme's as_of (see module doc).
+
+    Columns: ``scheme_code, metric, as_of, value, reason``, the SIP totals of METRICS.md §4 step 6
+    (``total_invested, final_value, absolute_gain``) and, when ``run_date`` is given, ``inactive`` (§0.6).
+    """
     day = int(to_days([as_of])[0])
     if fixed_as_of:
         pos = np.arange(len(panel.codes), dtype=np.int64)
         days = np.full(len(pos), day, np.int64)
     else:
         pos, days = panel.latest_on_or_before(day)
-    frame = compute_many(panel, panel.codes[pos], days.astype("datetime64[D]"), metrics)
+    metrics = list(metrics)
+    frame = compute_many(panel, panel.codes[pos], days.astype("datetime64[D]"), metrics, details=True)
+    frame = frame[["scheme_code", "metric", "as_of", "value", "reason", *TOTALS]]
+    if run_date is not None:
+        # compute_many returns one block per metric, schemes in ``pos`` order within each block.
+        frame = frame.assign(inactive=np.tile(inactive_flags(panel, pos, day, run_date), len(metrics)))
     # One block per scheme, metrics in the order asked: the output does not depend on the chunk size.
     return frame.sort_values("scheme_code", kind="stable", ignore_index=True)
 
 
+def _number(value: float) -> str:
+    """Shortest round-trip float text (no precision lost), empty for NaN (null)."""
+    return "" if np.isnan(value) else repr(float(value))
+
+
+def _flag(value: object) -> str:
+    return "" if value is None or value is pd.NA else ("true" if bool(value) else "false")
+
+
 def format_rows(frame: pd.DataFrame, run_id: str) -> Iterator[list[str]]:
-    """Output rows as text. Values use Python's shortest round-trip float text, so no precision is lost."""
-    for code, metric, as_of, value, reason in zip(
+    """Output rows as text, columns as :data:`OUTPUT_COLUMNS`. Numbers use Python's shortest round-trip float text,
+    so no precision is lost. A frame without the SIP totals or ``inactive`` columns leaves those fields empty."""
+    n = len(frame)
+    empty = np.full(n, np.nan)
+    totals = [frame[k].to_numpy(np.float64) if k in frame else empty for k in TOTALS]
+    inactive = frame["inactive"].to_numpy() if "inactive" in frame else np.full(n, None, dtype=object)
+    for code, metric, as_of, value, reason, invested, final, gain, flag in zip(
         frame["scheme_code"].to_numpy(),
         frame["metric"].to_numpy(),
         frame["as_of"].to_numpy().astype("datetime64[D]").astype(str),
         frame["value"].to_numpy(np.float64),
         frame["reason"].to_numpy(),
+        *totals,
+        inactive,
         strict=True,
     ):
         yield [
             str(int(code)),
             metric,
             as_of,
-            "" if np.isnan(value) else repr(float(value)),
+            _number(value),
             reason if isinstance(reason, str) else "",
             METRICS_VERSION,
             run_id,
+            _number(invested),
+            _number(final),
+            _number(gain),
+            _flag(flag),
         ]
 
 
@@ -178,6 +258,7 @@ def run(
     run_id: str,
     metrics: Sequence[str] = METRICS,
     fixed_as_of: bool = False,
+    run_date: date | None = None,
 ) -> dict[str, float]:
     """Compute and write every chunk. Returns timings and counts."""
     stats = {"schemes": 0, "nav_rows": 0, "rows": 0, "read_s": 0.0, "compute_s": 0.0, "write_s": 0.0}
@@ -189,7 +270,7 @@ def run(
         stats["read_s"] += t1 - t0
         if panel is None:
             return stats
-        frame = compute_panel(panel, as_of, metrics, fixed_as_of)
+        frame = compute_panel(panel, as_of, metrics, fixed_as_of, run_date)
         t2 = time.perf_counter()
         writer.write(frame, run_id)
         stats["write_s"] += time.perf_counter() - t2
@@ -209,7 +290,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--run-id", default="local", help="run id stored on every row (the pipeline run id)")
     p.add_argument("--fixed-as-of", action="store_true", help="compute every scheme as of --as-of itself (§7)")
     p.add_argument("--chunk", type=int, default=DEFAULT_CHUNK, help="schemes per chunk (memory bound)")
+    p.add_argument(
+        "--run-date",
+        type=date.fromisoformat,
+        default=None,
+        help="IST date of the pipeline run, for the inactive mark (§0.6); default: today in IST",
+    )
     args = p.parse_args(argv)
+    run_date = args.run_date or today_ist()
 
     if args.navs:
         panels = csv_panels(args.navs, args.as_of, args.schemes, args.chunk)
@@ -222,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         with Writer(args.out) as writer:
-            stats = run(panels, args.as_of, writer, args.run_id, args.metrics, args.fixed_as_of)
+            stats = run(panels, args.as_of, writer, args.run_id, args.metrics, args.fixed_as_of, run_date)
     except Exception as exc:
         print(
             f"engine.compute: run {args.run_id} FAILED (as of {args.as_of.isoformat()}, METRICS.md {METRICS_VERSION}): "
@@ -233,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"engine.compute: {stats['schemes']} schemes, {stats['nav_rows']} NAV rows, {stats['rows']} metric rows; "
         f"read {stats['read_s']:.1f}s, compute {stats['compute_s']:.1f}s, write {stats['write_s']:.1f}s "
-        f"(METRICS.md {METRICS_VERSION}, run {args.run_id})",
+        f"(METRICS.md {METRICS_VERSION}, run {args.run_id}, run date {run_date.isoformat()})",
         file=sys.stderr,
     )
     return 0
