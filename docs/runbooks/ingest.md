@@ -3,7 +3,7 @@
 Job: Render cron `fund-returns-daily-ingest`, runs `python -m pipeline.ingest_daily` at 23:00 IST (17:30 UTC).
 It downloads AMFI's NAV file, checks every row against `METRICS.md` section 8 (rulebook 1.1.0), and upserts the
 rows that pass into `ts.nav` on `(scheme_code, nav_date)`. Each run writes one row to `raw.ingest_runs` with
-`job = 'daily'` (the history backfill uses `job = 'history'`, one row per window).
+`job = 'daily'` (the history backfill uses `job = 'history'`, one row per window; see `backfill.md`).
 
 Exit codes: 0 success, 2 held (nothing loaded), anything else is a failure with a traceback.
 
@@ -104,7 +104,7 @@ If a re-run with a complete file on AMFI's site still holds, open an issue (belo
 a load. The rule lives in `METRICS.md`, which only the fund expert changes.
 
 If `notes` says `hold rule not applied: ...`, fewer than 5 business dates were stored in the last 30 days (a new
-database, or a long outage). The run loaded without the check. Run the backfill (see `infra/render.yaml`) so the
+database, or a long outage). The run loaded without the check. Run the backfill (see `backfill.md`) so the
 baseline exists.
 
 ## 3. When to open an issue
@@ -125,4 +125,4 @@ the error, the Sentry link, and what you already tried. Never paste the database
   unnecessary, and quarantine rows and items are resolved, never deleted.
 - Turn off row level security or add policies to get a connection working.
 - Edit data by hand to fill a gap. Re-run the job instead, or the backfill for a date range
-  (see the comment in `infra/render.yaml`).
+  (see `backfill.md`).

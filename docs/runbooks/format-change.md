@@ -54,8 +54,8 @@ Label it urgent: until it is fixed, no new NAVs load and the site shows stale nu
 1. Trigger the daily ingest once and check that the newest `job = 'daily'` row in `raw.ingest_runs` has
    `status = 'success'` and a `rows_read` close to recent successful runs, with no jump in `rows_quarantined`
    or `rows_skipped`.
-2. Load the dates that were missed with the backfill command (see the comment in `infra/render.yaml`), with
-   `--start` set to the first failed date and `--end` set to yesterday.
+2. Load the dates that were missed with the "Backfill NAV history" workflow (see `backfill.md`), with
+   `start` set to the first failed date and `end` left blank (yesterday).
 3. Check the morning report and reconciliation the next day.
 
 ## Never

@@ -1,0 +1,129 @@
+name: Backfill NAV history
+
+# Loads AMFI's NAV history into production, window by window, by running `python -m pipeline.backfill`.
+# Each window is one raw.ingest_runs row with job = 'history'. Windows already covered by a successful run are
+# skipped, and the job stops at the first failed window. So it is safe to re-run: run it again with the same
+# inputs and it picks up where it stopped. Rows are upserted on (scheme_code, nav_date); nothing is deleted.
+#
+# The `production` environment requires the owner's approval, so nothing runs until the owner clicks Approve.
+# It uses the same PROD_DATABASE_URL secret as the migrate workflow. Runbook: docs/runbooks/backfill.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "First date to load (YYYY-MM-DD)"
+        required: true
+        default: "2006-04-01"
+      end:
+        description: "Last date to load (YYYY-MM-DD). Leave blank for yesterday in IST."
+        required: false
+        default: ""
+      window_days:
+        description: "Days per AMFI download (1 to 90)"
+        required: true
+        default: "30"
+      sleep:
+        description: "Seconds to wait between downloads"
+        required: true
+        default: "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    environment: production
+    # GitHub stops hosted jobs at 360 minutes. Stop a little earlier; a re-run resumes from the next window.
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check the inputs
+        id: inputs
+        env:
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+          WINDOW_DAYS: ${{ inputs.window_days }}
+          SLEEP: ${{ inputs.sleep }}
+        run: |
+          set -euo pipefail
+          # Inputs arrive only through env and are checked as whole strings, so nothing typed can run as code.
+          if [ -z "$END" ]; then
+            END="$(TZ=Asia/Kolkata date -d yesterday +%F)"
+            echo "end was blank; using yesterday in IST: $END"
+          fi
+          for name in START END; do
+            value="${!name}"
+            if ! [[ "$value" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ! date -d "$value" +%F >/dev/null 2>&1; then
+              echo "::error::${name,,} must be a real date written as YYYY-MM-DD"
+              exit 1
+            fi
+          done
+          if ! [[ "$WINDOW_DAYS" =~ ^[0-9]{1,2}$ ]] || ((10#$WINDOW_DAYS < 1 || 10#$WINDOW_DAYS > 90)); then
+            echo "::error::window_days must be a whole number from 1 to 90"
+            exit 1
+          fi
+          if ! [[ "$SLEEP" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::sleep must be a number of seconds, for example 3 or 1.5"
+            exit 1
+          fi
+          {
+            echo "start=$START"
+            echo "end=$END"
+            echo "window_days=$WINDOW_DAYS"
+            echo "sleep=$SLEEP"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the database secret is set
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::PROD_DATABASE_URL is not set. Add it as a secret in the GitHub 'production' environment."
+            exit 1
+          fi
+
+      - name: Run the backfill
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          START: ${{ steps.inputs.outputs.start }}
+          END: ${{ steps.inputs.outputs.end }}
+          WINDOW_DAYS: ${{ steps.inputs.outputs.window_days }}
+          SLEEP: ${{ steps.inputs.outputs.sleep }}
+        run: |
+          python -m pipeline.backfill --start "$START" --end "$END" --window-days "$WINDOW_DAYS" --sleep "$SLEEP"
+
+      - name: How to resume
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          START: ${{ steps.inputs.outputs.start }}
+          END: ${{ steps.inputs.outputs.end }}
+          WINDOW_DAYS: ${{ steps.inputs.outputs.window_days }}
+          SLEEP: ${{ steps.inputs.outputs.sleep }}
+        run: |
+          {
+            echo "## Backfill NAV history"
+            echo
+            echo "Job status: \`$JOB_STATUS\`"
+            echo
+            echo "Inputs used: start \`${START:-?}\`, end \`${END:-?}\`, window_days \`${WINDOW_DAYS:-?}\`, sleep \`${SLEEP:-?}\`."
+            echo
+            echo "To resume after a failure or a timeout, run this workflow again with the **same start, window_days**"
+            echo "and an end on or after the one above. Windows already loaded (a successful \`job = 'history'\` row in"
+            echo "\`raw.ingest_runs\`) are skipped. See \`docs/runbooks/backfill.md\` to check progress."
+          } >> "$GITHUB_STEP_SUMMARY"
