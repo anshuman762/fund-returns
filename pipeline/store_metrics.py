@@ -12,13 +12,15 @@ Targets (owner decision 2026-12-17, "latest + month-ends"; see db/005):
 
 - **latest** (default): calc.metric_latest, one row per (scheme_code, metric). Only rows whose as_of is the scheme's
   last NAV date in ts.nav (METRICS.md 0.2) are taken; others (a replay of an older date, a fixed-date run) are
-  counted as skipped. A stored row is replaced by a newer as_of, or at the same as_of when a value, reason, total,
-  ``inactive`` or the rulebook version differs; a same-as_of replacement keeps the old row in calc.metric_audit.
+  counted as skipped, and so is a row older than the stored as_of. A stored row is replaced by a newer as_of, or at
+  the same as_of when a value, reason, total, ``inactive`` or the rulebook version differs; a same-as_of replacement
+  keeps the old row in calc.metric_audit.
 - **snapshot** ``month_end:D`` or ``amfi:D``: calc.metric_history, keyed (scheme_code, metric, as_of, version), plus
-  one calc.metric_snapshot row. ``month_end`` rows must sit on a NAV date on or before D, the last day of a month
-  (engine.compute --as-of D); ``amfi`` rows must have as_of = D (engine.compute --fixed-as-of --as-of D). History
-  rows store ``last_nav_date`` (the scheme's last NAV on or before as_of) instead of ``inactive``: one row can serve
-  several snapshot dates, and the mark depends on the date. Any change to a stored history row is audited.
+  one calc.metric_snapshot row. ``month_end`` rows must have as_of = the scheme's last NAV date on or before D, the
+  last day of a month (engine.compute --as-of D); ``amfi`` rows must have as_of = D (engine.compute --fixed-as-of
+  --as-of D). History rows store ``last_nav_date`` (the scheme's last NAV on or before as_of) instead of
+  ``inactive``: one row can serve several snapshot dates, and the mark depends on the date. Any change to a stored
+  history row is audited.
 
 Steps, all in one transaction and a constant number of round trips whatever the file size: COPY the file's bytes into
 a temp table of text columns (no float anywhere: numbers keep the engine's text and are cast to NUMERIC by the
@@ -33,7 +35,7 @@ Run row: one raw.ingest_runs row with job 'metrics'. With ``--run-id`` the run r
 pipeline.nightly_metrics, which passes the same id to the engine); it must be a running 'metrics' run and every CSV
 row must carry that id. Without it a new run row is opened, and the CSV's own run id label is kept in the notes.
 Counts: rows_read = rows_loaded (new keys, or a latest row moved to a newer as_of) + rows_corrected (changed in place)
-+ rows_unchanged + rows_skipped (latest only: not the scheme's last NAV date).
++ rows_unchanged + rows_skipped (latest only: not the scheme's last NAV date, or older than the stored as_of).
 
 Re-loading the same file changes nothing. Exit codes: 0 success, non-zero on failure.
 """
@@ -117,7 +119,7 @@ class StoreResult:
     rows_read: int = 0
     loaded: int = 0  # new keys, plus latest rows moved to a newer as_of
     corrected: int = 0  # changed in place (audited)
-    skipped: int = 0  # latest only: as_of is not the scheme's last NAV date
+    skipped: int = 0  # latest only: as_of is not the scheme's last NAV date, or is older than the stored as_of
     values_changed: int = 0  # of `corrected`: a figure or the version differed (not only inactive or last NAV date)
     first_as_of: date | None = None
     last_as_of: date | None = None
@@ -187,9 +189,10 @@ def read_header(path: Path) -> list[str]:
     return columns
 
 
-def _stage(conn: psycopg.Connection, path: Path, columns: Sequence[str]) -> str:
+def _stage(conn: psycopg.Connection, path: Path, columns: Sequence[str], snap_day: date | None) -> str:
     """COPY the file into temp table _metric, then build _last (each scheme's last NAV date in ts.nav, NULL when it
-    has none) and _asof (per scheme and as_of: the last NAV date on or before as_of). Returns the file's SHA-256."""
+    has none, and with ``snap_day`` its last NAV date on or before that day) and _asof (per scheme and as_of: the last
+    NAV date on or before as_of). Returns the file's SHA-256."""
     # Several loads can share one transaction (pipeline.nightly_metrics): drop the previous load's temp tables.
     conn.execute("DROP TABLE IF EXISTS pg_temp._metric, pg_temp._last, pg_temp._asof")
     cols_def = ", ".join(f"{c} {_TEMP_TYPES.get(c, 'text')}" for c in CSV_COLUMNS)
@@ -205,8 +208,12 @@ def _stage(conn: psycopg.Connection, path: Path, columns: Sequence[str]) -> str:
     conn.execute(
         """CREATE TEMP TABLE _last ON COMMIT DROP AS
            SELECT k.scheme_code,
-                  (SELECT max(n.nav_date) FROM ts.nav n WHERE n.scheme_code = k.scheme_code) AS last_nav
-             FROM (SELECT DISTINCT scheme_code FROM _metric) k"""
+                  (SELECT max(n.nav_date) FROM ts.nav n WHERE n.scheme_code = k.scheme_code) AS last_nav,
+                  CASE WHEN %(snap_day)s::date IS NOT NULL THEN
+                       (SELECT max(n.nav_date) FROM ts.nav n
+                         WHERE n.scheme_code = k.scheme_code AND n.nav_date <= %(snap_day)s::date) END AS last_nav_snap
+             FROM (SELECT DISTINCT scheme_code FROM _metric) k""",
+        {"snap_day": snap_day},
     )
     conn.execute(
         """CREATE TEMP TABLE _asof ON COMMIT DROP AS
@@ -251,8 +258,10 @@ def _check(
                  WHEN s.inactive::boolean <> (%(run_date)s::date - a.nav_le > %(days)s)
                       THEN 'inactive does not match run date ' || %(run_date)s::text || ' and last NAV '
                            || a.nav_le::text || ' (engine given another run date?)'
-                 WHEN %(kind)s::text = 'month_end' AND a.nav_le <> s.as_of
-                      THEN 'month-end row whose as_of is not a NAV date (engine run with --fixed-as-of?)'
+                 WHEN %(kind)s::text = 'month_end' AND s.as_of IS DISTINCT FROM l.last_nav_snap
+                      THEN 'month-end row whose as_of is not the scheme''s last NAV date on or before '
+                           || %(snap_day)s::text || ' (' || coalesce(l.last_nav_snap::text, 'none')
+                           || '; engine not run with --as-of the month end?)'
                  WHEN %(kind)s::text = 'amfi' AND s.as_of <> %(snap_day)s
                       THEN 'AMFI-date row whose as_of is not the report date (engine run without --fixed-as-of?)'
                END AS problem
@@ -289,8 +298,8 @@ def _cols(prefix: str, names: Sequence[str]) -> str:
 
 def _upsert_latest(conn: psycopg.Connection, run_id: int) -> tuple[int, int, int, int, int]:
     """Rows on the scheme's last NAV date replace calc.metric_latest rows of an older or equal as_of when anything
-    differs. Returns (eligible rows, inserted or moved to a newer as_of, changed in place, audited, figures changed in
-    place) as counted by the database."""
+    differs. Returns (rows taken: on the last NAV date and not older than the stored as_of, inserted or moved to a
+    newer as_of, changed in place, audited, figures changed in place) as counted by the database."""
     vals = ", ".join(VALUE_COLUMNS)
     figures = ("metrics_version", *VALUE_COLUMNS)  # with as_of, what changes computed_at
     every = ("as_of", *figures, "inactive")
@@ -320,17 +329,22 @@ def _upsert_latest(conn: psycopg.Connection, run_id: int) -> tuple[int, int, int
                       to_jsonb(o) - 'same_as_of' - 'values_changed', %(run_id)s
                  FROM old o WHERE same_as_of
                RETURNING 1)
-           SELECT (SELECT count(*) FROM src), (SELECT count(*) FROM up WHERE inserted),
+           SELECT (SELECT count(*) FROM src),
+                  (SELECT count(*) FROM src s JOIN calc.metric_latest m USING (scheme_code, metric)
+                    WHERE s.as_of < m.as_of),
+                  (SELECT count(*) FROM up WHERE inserted),
                   (SELECT count(*) FROM up WHERE NOT inserted), (SELECT count(*) FROM old WHERE NOT same_as_of),
                   (SELECT count(*) FROM old WHERE same_as_of), (SELECT count(*) FROM aud),
                   (SELECT count(*) FROM old WHERE same_as_of AND values_changed)""",
         {"run_id": run_id},
     ).fetchone()
     assert row is not None
-    eligible, inserted, updated, moved, corrected, audited, values_changed = (int(x) for x in row)
+    eligible, older, inserted, updated, moved, corrected, audited, values_changed = (int(x) for x in row)
     if updated != moved + corrected:  # raising here rolls back
         raise RuntimeError(f"latest: updated {updated} rows, expected {moved} moved + {corrected} changed in place")
-    return eligible, inserted + moved, corrected, audited, values_changed
+    # The statement's snapshot is taken before the insert, so `older` counts stored rows with a newer as_of, which the
+    # ON CONFLICT ... WHERE refused.
+    return eligible - older, inserted + moved, corrected, audited, values_changed
 
 
 def _upsert_history(conn: psycopg.Connection, run_id: int) -> tuple[int, int, int, int]:
@@ -413,7 +427,7 @@ def load(
     res = StoreResult(target=str(snapshot) if snapshot else LATEST)
     with conn.transaction():
         db.lock_metrics(conn)
-        sha = _stage(conn, csv_path, columns)
+        sha = _stage(conn, csv_path, columns, snapshot.day if snapshot else None)
         rows, schemes, first, last, versions, labels, by_reason, inactive = _summary(conn)
         res.rows_read, res.first_as_of, res.last_as_of = int(rows), first, last
         if res.rows_read == 0:
@@ -446,7 +460,10 @@ def load(
         f"changed); csv sha256 {sha}",
     ]
     if snapshot is None and res.skipped:
-        res.notes.append(f"latest: {res.skipped} rows skipped, their as_of is not the scheme's last NAV date")
+        res.notes.append(
+            f"latest: {res.skipped} rows skipped, their as_of is not the scheme's last NAV date or is older than the "
+            "stored as_of"
+        )
     return res
 
 
