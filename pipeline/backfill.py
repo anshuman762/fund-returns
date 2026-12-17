@@ -4,12 +4,18 @@
                                 [--file-dir DIR]
 
 Walks forward window by window. Each window is one raw.ingest_runs row (job 'history'). Windows already covered by
-a successful run are skipped, so a stopped backfill resumes where it left off. History files are not stored, only
-their SHA-256. Stops at the first failed window (exit non-zero); re-run the same command to resume.
+a successful run are skipped, so a stopped backfill resumes where it left off. Only status 'success' covers a window:
+a 'failed' run, or an orphan 'running' row left by a cancelled job, does not, and its window is loaded again. History
+files are not stored, only their SHA-256. Stops at the first failed window (exit non-zero); re-run the same command
+to resume.
+
+Before the first window, if any row still needs the one-off re-check of METRICS.md 1.2.0 section 8.3.7 (rows held
+under 1.1.0 by a stored NAV more than 7 days after them), the re-check runs first (pipeline.recheck, its own
+raw.ingest_runs row with job 'recheck'). If it fails, no window is loaded.
 
 --file-dir reads DIR/<window_start>_<window_end>.txt (ISO dates) instead of downloading, for offline testing.
 The whole-load hold rule (METRICS.md 8.4) is a daily-file rule and is not applied to history windows. Row checks
-(METRICS.md 8.1 to 8.3, v1.1.0) are the same as for the daily file.
+(METRICS.md 8.1 to 8.3, v1.2.0) are the same as for the daily file.
 """
 
 from __future__ import annotations
@@ -23,12 +29,15 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 from pathlib import Path
 
-from pipeline import amfi, db, fetch
+import psycopg
+
+from pipeline import amfi, db, fetch, recheck
 from pipeline.load import load_parsed, record_failure, today_ist
 
 log = logging.getLogger("pipeline.backfill")
 JOB = "history"
 MAX_WINDOW_DAYS = 90
+ORPHAN_AFTER_HOURS = 6  # a 'running' row with no finished_at older than this is reported as an orphan
 
 
 def windows(start: date, end: date, window_days: int) -> Iterator[tuple[date, date]]:
@@ -47,6 +56,26 @@ def _covered(ws: date, we: date, done: list[tuple[date, date]]) -> bool:
     return any(s <= ws and we <= e for s, e in done)
 
 
+def _report_orphans(conn: psycopg.Connection) -> None:
+    """Log orphan 'running' history rows. They do not cover their window (only status 'success' does), so a window
+    is skipped only if a successful run covers it; this only makes them visible."""
+    for run_id, ws, we in db.stale_running_runs(conn, JOB, ORPHAN_AFTER_HOURS):
+        log.warning(
+            "run %d (%s..%s) is still 'running' after %d hours with no finish time: it does not count as loading "
+            "its window",
+            run_id, ws, we, ORPHAN_AFTER_HOURS,
+        )  # fmt: skip
+
+
+def _recheck_first(conn: psycopg.Connection, today: date) -> None:
+    rows, schemes = recheck.pending(conn)
+    if not rows:
+        return
+    log.info("METRICS.md 8.3.7: %d held rows of %d schemes to re-check before loading windows", rows, schemes)
+    report = recheck.run_recheck(conn, today)
+    log.info("re-check done: %s", report.text())
+
+
 def run(
     start: date,
     end: date,
@@ -60,6 +89,8 @@ def run(
         end = today
     plan = list(windows(start, end, window_days))
     with db.connect() as conn:
+        _report_orphans(conn)
+        _recheck_first(conn, today)
         done = db.covered_windows(conn, JOB)
         fetched_any = False
         for i, (ws, we) in enumerate(plan, start=1):
