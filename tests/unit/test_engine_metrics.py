@@ -1,4 +1,4 @@
-"""Unit tests for engine/metrics.py, written from METRICS.md 1.2.1 §0, §1, §2 and §4 with hand-sized examples.
+"""Unit tests for engine/metrics.py, written from METRICS.md 1.3.0 §0, §1, §2 and §4 with hand-sized examples.
 
 Expected values are either exact dates and counts read off the rulebook, the rulebook's own worked examples, or
 closed-form cases (a single cash flow held 365 days). Nothing here imports expert/.
@@ -270,12 +270,144 @@ def test_sip_13_instalments_when_as_of_is_the_first() -> None:
     assert r.reason is None and r.instalments == 13 and r.total_invested == 130_000
 
 
-def test_sip_next_nav_has_no_staleness_limit() -> None:
-    # The 2024-03-01 instalment buys at the next NAV, 20 days later.
-    navs = _business_days("2023-06-01", "2024-12-16")
-    navs = navs[(navs.index < "2024-03-01") | (navs.index > "2024-03-20")]
+def _without(navs: pd.Series, first: str, last: str) -> pd.Series:
+    """``navs`` with every NAV from ``first`` to ``last`` (inclusive) removed."""
+    return navs[(navs.index < first) | (navs.index > last)]
+
+
+def test_sip_instalment_exactly_7_days_late_counts() -> None:
+    # §4 "Day" (1.3.0): 2024-04-01 is a Monday; with no NAVs 2024-04-01..07 the April instalment buys on 2024-04-08,
+    # exactly 7 calendar days late, which still counts.
+    navs = _without(_business_days("2023-06-01", "2024-12-16"), "2024-04-01", "2024-04-07")
     r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
-    assert r.reason is None and r.instalments == 12
+    assert r.reason is None and r.value is not None and r.instalments == 12
+
+    scheduled = [date(2024, k, 1) for k in range(1, 13)]
+    bought = [navs.index[navs.index >= pd.Timestamp(s)][0].date() for s in scheduled]
+    assert bought[3] == date(2024, 4, 8) and max((b - s).days for b, s in zip(bought, scheduled, strict=True)) == 7
+    final_value = sum(10_000 / navs[pd.Timestamp(b)] for b in bought) * navs[pd.Timestamp("2024-12-16")]
+    flows_dates = [*bought, date(2024, 12, 16)]
+    flows = [-10_000.0] * 12 + [final_value]
+    assert npv(r.value - 1e-10, flows_dates, flows) * npv(r.value + 1e-10, flows_dates, flows) < 0
+
+
+def test_sip_instalment_8_days_late_is_stale_instalment() -> None:
+    # Gap extended by one day: the April instalment buys on 2024-04-09, 8 days late (reverses 1.2.1's "no limit").
+    navs = _without(_business_days("2023-06-01", "2024-12-16"), "2024-04-01", "2024-04-08")
+    r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
+    assert r.value is None and r.reason == m.STALE_INSTALMENT
+
+
+def test_sip_long_gap_is_stale_instalment() -> None:
+    # The 1.2.1 test case (one instalment 20 days late) is now null.
+    navs = _without(_business_days("2023-06-01", "2024-12-16"), "2024-03-01", "2024-03-20")
+    r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
+    assert r.value is None and r.reason == m.STALE_INSTALMENT
+
+
+def test_sip_late_instalment_after_weekend_and_holidays_counts() -> None:
+    # A Saturday 1st with the Monday and Tuesday also missing: buys on Wednesday 2024-06-05, 4 days late.
+    navs = _without(_business_days("2023-06-01", "2024-12-16"), "2024-06-01", "2024-06-04")
+    r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
+    assert r.reason is None and r.value is not None
+
+
+def test_sip_all_flows_on_one_date_is_undefined_before_stale_instalment() -> None:
+    # §4 worked example G12 (shape only): NAVs only on 2023-06-09 and 2024-06-14. Every instalment of the 1-year SIP
+    # as of 2024-06-14 (2023-07-01 to 2024-06-01) buys on 2024-06-14, the date of the final value, up to 349 days
+    # late. Rule 4 (single date) comes before rule 5 (stale instalment).
+    navs = series({"2023-06-09": 10.0, "2024-06-14": 11.0})
+    r = m.sip_xirr(navs, "2024-06-14", "sip_xirr_1y")
+    assert r.value is None and r.reason == m.XIRR_UNDEFINED_SINGLE_DATE
+    assert (date(2024, 6, 14) - date(2023, 7, 1)).days == 349
+
+
+def test_sip_all_flows_on_one_date_any_final_nav() -> None:
+    # Not -0.99 and not xirr_no_root_in_bracket, whatever the NAVs (1.2.1 gave either depending on the last digit).
+    for start, end in [(10.0, 3.0), (10.0, 10.0), (1.2345, 98.7654)]:
+        r = m.sip_xirr(series({"2023-06-09": start, "2024-06-14": end}), "2024-06-14", "sip_xirr_1y")
+        assert r.value is None and r.reason == m.XIRR_UNDEFINED_SINGLE_DATE
+
+
+def test_sip_buys_on_one_date_but_final_value_later_is_stale_instalment() -> None:
+    # As of 2024-06-20 (no NAV; the lookup uses 2024-06-14, 6 days before) the final value is dated on as_of, so the
+    # cash flows are on two dates: not rule 4. The instalments are up to 349 days late: rule 5.
+    navs = series({"2023-06-09": 10.0, "2024-06-14": 11.0})
+    r = m.sip_xirr(navs, "2024-06-20", "sip_xirr_1y")
+    assert r.value is None and r.reason == m.STALE_INSTALMENT
+
+
+class TestSipNullOrder:
+    """§4 "Null results": each case makes two or more rules apply; the first in the list gives the reason."""
+
+    def test_1_insufficient_history_before_stale_start(self) -> None:
+        # Younger than 1 year (rule 1) and as_of's last NAV is 30 days before (rule 2) and later instalments have
+        # no NAV up to as_of (rule 3).
+        navs = _business_days("2024-01-02", "2024-11-15")
+        r = m.sip_xirr(navs, "2024-12-15", "sip_xirr_1y")
+        assert r.value is None and r.reason == m.INSUFFICIENT_HISTORY
+
+    def test_2_stale_start_before_no_nav_on_or_after(self) -> None:
+        # Last NAV 2024-11-29, 17 days before as_of (rule 2); the 2024-12-01 instalment has no NAV up to as_of
+        # (rule 3); and the March gap makes an instalment 20 days late (rule 5).
+        navs = _without(_business_days("2023-06-01", "2024-11-29"), "2024-03-01", "2024-03-20")
+        r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
+        assert r.value is None and r.reason == m.STALE_START
+
+    def test_3_no_nav_on_or_after_before_stale_instalment(self) -> None:
+        # as_of 2024-12-05: lookup uses 2024-11-29 (6 days, fine). The 2024-12-01 instalment has no NAV up to
+        # as_of (rule 3), and the March instalment is 20 days late (rule 5).
+        navs = _without(_business_days("2023-06-01", "2024-11-29"), "2024-03-01", "2024-03-20")
+        r = m.sip_xirr(navs, "2024-12-05", "sip_xirr_1y")
+        assert r.value is None and r.reason == m.NO_NAV_ON_OR_AFTER
+
+    def test_3_no_nav_on_or_after_alone(self) -> None:
+        navs = _business_days("2023-06-01", "2024-11-29")
+        r = m.sip_xirr(navs, "2024-12-05", "sip_xirr_1y")
+        assert r.value is None and r.reason == m.NO_NAV_ON_OR_AFTER
+
+    def test_4_single_date_before_stale_instalment(self) -> None:
+        navs = series({"2023-06-09": 10.0, "2024-06-14": 11.0})
+        r = m.sip_xirr(navs, "2024-06-14", "sip_xirr_1y")
+        assert r.value is None and r.reason == m.XIRR_UNDEFINED_SINGLE_DATE
+
+    def test_5_stale_instalment_before_no_root(self) -> None:
+        # The NAV multiplies 10^6 times in a year (rule 6 alone, see test_sip_no_root_in_bracket) and one instalment
+        # is 8 days late (rule 5).
+        days = pd.bdate_range("2023-11-01", "2024-12-16")
+        navs = _without(pd.Series(np.geomspace(1.0, 1e6, len(days)), index=days), "2024-04-01", "2024-04-08")
+        r = m.sip_xirr(navs, "2024-12-16", "sip_xirr_1y")
+        assert r.value is None and r.reason == m.STALE_INSTALMENT
+        # Without the gap, the same series is rule 6.
+        full = pd.Series(np.geomspace(1.0, 1e6, len(days)), index=days)
+        assert m.sip_xirr(full, "2024-12-16", "sip_xirr_1y").reason == m.XIRR_NO_ROOT
+
+
+def test_compute_many_reason_is_none_never_nan() -> None:
+    # A null reason in the frame is the Python None, never NaN: both when every row has a value (an all-None column
+    # that pandas could turn into NaN) and when values and nulls are mixed.
+    a = _business_days("2023-06-01", "2024-12-16")
+    frame = pd.DataFrame({"scheme_code": 1, "nav_date": a.index, "nav": a.to_numpy()})
+    panel = m.NavPanel.from_frame(frame)
+
+    all_ok = m.compute_many(panel, [1], ["2024-12-16"], ["abs_1m", "cagr_1y", "sip_xirr_1y"])
+    assert len(all_ok) == 3
+    assert all(x is None for x in all_ok["reason"].tolist())
+    assert not all_ok["value"].isna().any()
+
+    mixed = m.compute_many(panel, [1], ["2024-12-16"], ["abs_1m", "cagr_3y", "sip_xirr_3y"])
+    by = dict(zip(mixed["metric"], mixed["reason"], strict=True))
+    assert by["abs_1m"] is None
+    assert by["cagr_3y"] == m.INSUFFICIENT_HISTORY and by["sip_xirr_3y"] == m.INSUFFICIENT_HISTORY
+    for reason in mixed["reason"].tolist():
+        assert reason is None or isinstance(reason, str)
+        assert not (isinstance(reason, float) and math.isnan(reason))
+
+    # A stale_instalment SIP through compute_many gives the same reason as sip_xirr.
+    gap = _without(a, "2024-04-01", "2024-04-08")
+    panel2 = m.NavPanel.from_frame(pd.DataFrame({"scheme_code": 1, "nav_date": gap.index, "nav": gap.to_numpy()}))
+    out = m.compute_many(panel2, [1], ["2024-12-16"], ["sip_xirr_1y"])
+    assert out["reason"].tolist() == [m.STALE_INSTALMENT] and out["value"].isna().all()
 
 
 def test_sip_scheme_younger_than_period_is_insufficient_history() -> None:
