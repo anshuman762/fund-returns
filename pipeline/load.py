@@ -2,7 +2,7 @@
 
 Steps (all inside ``conn.transaction()``): lock, optional whole-load hold check (METRICS.md 8.4), refresh the scheme
 master from the same file, look up stored neighbours, open quarantine items and already-recorded quarantine rows,
-validate (METRICS.md section 8, v1.1.0), upsert accepted and released NAVs with audit, record skipped rows, apply
+validate (METRICS.md section 8, v1.2.0), upsert accepted and released NAVs with audit, record skipped rows, apply
 quarantine item events, refresh first/last NAV dates. Any exception rolls everything back.
 """
 

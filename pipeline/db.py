@@ -25,6 +25,7 @@ from pipeline.validate import (
     EV_ROW,
     HOLD_EXCLUDED_CLASS,
     INSERT,
+    N_MAX_DAYS,
     R_DAY_CHANGE,
     SKIPPED,
     SKIPPED_RESOLUTION,
@@ -239,7 +240,7 @@ def nav_context(
     conn: psycopg.Connection,
 ) -> tuple[dict[Key, Decimal], dict[Key, tuple[date, Decimal]], dict[Key, tuple[date, Decimal]]]:
     """For each staged key: the NAV stored on that date, the latest stored NAV strictly before it (S) and the earliest
-    stored NAV strictly after it (N)."""
+    stored NAV strictly after it if it is at most N_MAX_DAYS (7) calendar days after it (N, METRICS.md 1.2.0 8.3.3)."""
     with conn.cursor() as cur:
         cur.execute(
             """SELECT k.scheme_code, k.nav_date, e.nav, p.nav_date, p.nav, f.nav_date, f.nav
@@ -252,7 +253,9 @@ def nav_context(
                  LEFT JOIN LATERAL (
                        SELECT n.nav_date, n.nav FROM ts.nav n
                         WHERE n.scheme_code = k.scheme_code AND n.nav_date > k.nav_date
-                        ORDER BY n.nav_date LIMIT 1) f ON true"""
+                          AND n.nav_date <= k.nav_date + %s::integer
+                        ORDER BY n.nav_date LIMIT 1) f ON true""",
+            (N_MAX_DAYS,),
         )
         existing: dict[Key, Decimal] = {}
         previous: dict[Key, tuple[date, Decimal]] = {}

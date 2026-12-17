@@ -3,7 +3,7 @@
     python -m pipeline.ingest_daily [--file PATH]
 
 Fetch NAVAll.txt (or read --file), land the raw bytes (gzip) and SHA-256, parse, refresh the scheme master,
-validate (METRICS.md section 8, v1.1.0, including the 8.4 hold rule), upsert, and record everything in one
+validate (METRICS.md section 8, v1.2.0, including the 8.4 hold rule), upsert, and record everything in one
 raw.ingest_runs row.
 Re-running the same file changes nothing (rows_loaded 0, rows_unchanged N).
 
