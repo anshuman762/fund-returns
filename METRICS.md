@@ -1,12 +1,11 @@
 # METRICS.md: the formula rulebook
 
-**Version:** 1.3.0 · **Owner:** fund-expert agent · **Status:** the four 1.3.0 decisions approved by owner on
-2026-12-17; this text awaits the owner's review of its pull request
+**Version:** 1.3.0 · **Owner:** fund-expert agent · **Status:** approved by owner on 2026-12-17
 
 ### Changes in 1.3.0
 
 MINOR: changes which values are produced. Some SIP results that 1.2.1 produced as a number are now `null` with a
-reason; no value that is still produced changes, and no point-to-point return (§1, §2) changes. All four points are
+reason; no value that is still produced changes, and no point-to-point return (§1, §2) changes. All five points are
 **[decision]**, owner-approved 2026-12-17.
 
 - **SIP cash flows on one date (§4 "Null results"):** when every cash flow (each instalment and the final value) is
@@ -18,6 +17,8 @@ reason; no value that is still produced changes, and no point-to-point return (�
 - **Late SIP instalments (§4 "Day"):** reverses the 1.2.1 "no staleness limit". A SIP is `null` with the new reason
   `stale_instalment` when any instalment buys more than 7 calendar days after its scheduled day. Exactly 7 days still
   counts.
+- **Totals beside a `null` XIRR (§4):** when only the rate is undefined, total invested, final value and gain are
+  still reported.
 - **Reason codes (§0.7):** every reason a metric can be `null` for is listed with a one-line meaning.
 - **Inactive schemes (§0.6):** a scheme whose last NAV is more than 7 days before the run date is marked `inactive`,
   computed as of its last NAV, and left out of category and peer lists. Rule text only; storage follows separately.
@@ -81,7 +82,8 @@ does not follow this file, and that is a bug.
 Versioning: MAJOR when an existing number would change, MINOR when a metric is added, PATCH for wording only.
 Every computed metric row stores the version that produced it. A change to §8 that changes no formula is MINOR
 **[decision]** (it changes which rows are stored, not how any metric is computed). A change that only turns some
-values into `null` with a reason, and changes no value that is still produced, is MINOR **[decision]** (1.3.0).
+values into `null` with a reason, and changes no value that is still produced, is MINOR **[decision]**
+owner-approved 2026-12-17 (1.3.0).
 
 Rows marked **[decision]** are conventions the fund expert proposed. The owner approved those in §0 to §7 in version
 1.0.0, and they remain subject to testing by the AMFI reconciliation. The owner approved the §8 rules new in 1.1.0
@@ -291,6 +293,19 @@ owner's answer for a fund with no NAVs for a whole year, where both apply, was "
 4. Every cash flow, the final value included, is dated on the same day: `xirr_undefined_single_date`.
 5. An instalment buys more than 7 calendar days after its scheduled day: `stale_instalment`.
 6. The solver finds no sign change in (−0.99, 10): `xirr_no_root_in_bracket`.
+
+Rule 2 also covers a stale NAV on `as_of` for a SIP; a separate reason name for it is a possible later rename, not
+part of 1.3.0.
+
+**Totals when the XIRR is `null`.** A `null` XIRR does not hide amounts that can still be computed: when every
+instalment has a NAV and NAV(`as_of`) passes the lookup rule, total invested, final value and absolute gain (step 6)
+are reported, because they are real amounts and only the rate is undefined. **[decision]** owner-approved 2026-12-17.
+
+- Totals reported, XIRR `null`: `xirr_undefined_single_date`, `stale_instalment`, `xirr_no_root_in_bracket`.
+- Nothing reported, because the line-up of instalments or the final NAV is incomplete: `insufficient_history`,
+  `stale_start`, `no_nav_on_or_after`.
+
+Storing these totals comes with the metric-row table, in a later change.
 
 **Worked example.** Instalments of ₹10,000 on 2024-01-01 (NAV 10.00), 2024-02-01 (NAV 11.00) and 2024-03-01
 (NAV 9.50). Units = 1,000 + 909.0909… + 1,052.6316… = 2,961.7225. On 2024-04-01 the NAV is 10.50, so value =
@@ -621,5 +636,5 @@ held.
 | 1.0.0 | 2026-12-17 | First rulebook, all [decision] conventions approved | anshuman762 (owner) |
 | 1.1.0 | 2026-12-17 | §8 ingest validation rewritten: hold rule baseline, gap scaling, cascade fix, one item per scheme and reason, first-NAV check, late rows, `other` limit, launch-date check removed, Q1 and Q4 settled, §8.5 trade-offs recorded. No formula changes.<br>Boundary fix (PR #3 review): a move to NAV / ref ≤ 0.5 or ≥ 2 always fails (§8.3.2), and only 0.5 < Q / S < 2 strictly can be confirmed (§8.3.5), as the approved text "a halving or doubling is always caught" intended. | anshuman762 (owner) |
 | 1.2.0 | 2026-12-17 | §8.3.3: a stored NAV after a row is a reference (`N`) only within 7 calendar days; a row older than everything stored, with no stored NAV within 7 days after it, is checked as a first NAV. §8.3.7: one-off re-check of rows held under 1.1.0 by a distant `N` (`recheck_passed`, `recheck_requeued`). Cause: production incident of 2026-12-17 (history backfill compared with a 2026-12-16 NAV). No formula changes. Open question recorded in §8.3.8 (history and daily rows in one item). | anshuman762 (owner) |
-| 1.3.0 | 2026-12-17 | MINOR: changes which values are produced. §4: a SIP whose cash flows are all on one date is `null` with `xirr_undefined_single_date` (checked before solving; no more −0.99); a SIP with any instalment more than 7 calendar days late is `null` with `stale_instalment` (reverses the 1.2.1 "no limit"); the order of the SIP null checks is written down. §0.7: reason codes listed. §0.6: inactive schemes (last NAV more than 7 days before the run date) computed as of their last NAV, marked `inactive`, left out of category and peer lists, not rewritten nightly (rule text only). New golden cases G12 to G14; no existing golden value changes. | anshuman762 (owner) |
+| 1.3.0 | 2026-12-17 | MINOR: changes which values are produced. §4: a SIP whose cash flows are all on one date is `null` with `xirr_undefined_single_date` (checked before solving; no more −0.99); a SIP with any instalment more than 7 calendar days late is `null` with `stale_instalment` (reverses the 1.2.1 "no limit"); the order of the SIP null checks is written down; total invested, final value and gain are still reported when only the XIRR is `null` (`xirr_undefined_single_date`, `stale_instalment`, `xirr_no_root_in_bracket`). §0.7: reason codes listed. §0.6: inactive schemes (last NAV more than 7 days before the run date) computed as of their last NAV, marked `inactive`, left out of category and peer lists, not rewritten nightly (rule text only). New golden cases G12 to G14; no existing golden value changes. | anshuman762 (owner) |
 | 1.2.1 | 2026-12-17 | PATCH, wording only. Seven open readings written down as [decision]: 1 week = 7 calendar days (§0.4); no NAV on the as-of date uses the lookup rule for the end, start offset from the as-of date (§0.2, §7); an expert value of exactly 0 passes only an engine 0 (§0.5); SIP: no staleness limit on the next NAV date, a scheduled day equal to `as_of` is an instalment, a scheme younger than the period gives `insufficient_history`, cash flows dated on the NAV date bought (§4). No computed number or worked example changes (checked against `expert/calc.py` golden values). | anshuman762 (owner) |
