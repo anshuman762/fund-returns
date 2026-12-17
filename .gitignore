@@ -11,3 +11,4 @@ data/raw/
 node_modules/
 .next/
 signoff.md
+engine_outputs.csv
