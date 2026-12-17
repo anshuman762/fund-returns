@@ -379,88 +379,173 @@ def write_skipped(conn: psycopg.Connection, decisions: Sequence[Decision], run_i
 def apply_item_events(
     conn: psycopg.Connection, decisions: Sequence[Decision], events: Sequence[ItemEvent], run_id: int
 ) -> dict[str, int]:
-    """Apply quarantine item events in order (METRICS.md 8.3.5 and 8.3.6): open items, record rows in them, mark,
-    resolve (the item and its open rows), and mark released rows as loaded. Any disagreement with the database raises,
-    which rolls the whole load back. Returns counts for the log."""
-    item_ids: dict[int, int] = {}  # new item ref (< 0) -> item_id
-    row_ids: dict[int, int] = {}  # decision index -> raw.quarantine id
-    stats = {"rows_recorded": 0, "items_opened": 0, "items_marked": 0, "items_resolved": 0, "rows_released": 0}
+    """Apply quarantine item events (METRICS.md 8.3.5 and 8.3.6): open items, record rows in them, mark, resolve (the
+    item and its open rows), and mark released rows as loaded. Any disagreement with the database raises, which rolls
+    the whole load back. Returns counts for the log.
 
-    def item(ref: int) -> int:
-        return ref if ref > 0 else item_ids[ref]
+    The events are applied set-based, one statement per event kind, so the number of round trips does not grow with
+    the number of quarantined rows (the backfill runs far from the database). The result is the same as applying the
+    events one by one in order:
+
+    - ids for new items and new rows are taken from their sequences up front, in event order, so items and rows get
+      the same ids, in the same order, as one INSERT per event would give, and rows are linked to new items directly;
+    - validate emits, per item: rows and marks before the item's resolve, at most one resolve, and each release once.
+      Within those limits the event kinds commute when applied rows, marks, resolves, releases (a later mark of the
+      same item wins, and a resolve overwrites the mark's detail, as in order). Event lists outside those limits are
+      refused with the error the in-order application would raise, or a plain one where it would not have raised.
+    """
+    stats = {"rows_recorded": 0, "items_opened": 0, "items_marked": 0, "items_resolved": 0, "rows_released": 0}
+    opens = [e for e in events if e.kind == EV_OPEN]
+    rows = [e for e in events if e.kind == EV_ROW]
+    unknown = [e.kind for e in events if e.kind not in (EV_OPEN, EV_ROW, EV_MARK, EV_RESOLVE, EV_RELEASE)]
+    if unknown:  # pragma: no cover - validate only emits the kinds above
+        raise ValueError(f"unknown item event {unknown[0]!r}")
 
     with conn.cursor() as cur:
+        # 1. Ids for new items and rows, in event order.
+        item_ids: dict[int, int] = {}  # new item ref (< 0) -> item_id
+        row_ids: dict[int, int] = {}  # decision index -> raw.quarantine id
+        if opens or rows:
+            cur.execute(
+                """SELECT ARRAY(SELECT nextval(pg_get_serial_sequence('raw.quarantine_item', 'item_id'))
+                                  FROM generate_series(1, %s)),
+                          ARRAY(SELECT nextval(pg_get_serial_sequence('raw.quarantine', 'id'))
+                                  FROM generate_series(1, %s))""",
+                (len(opens), len(rows)),
+            )
+            new_items, new_rows = cur.fetchone()  # type: ignore[misc]
+            for e, iid in zip(opens, sorted(new_items), strict=True):
+                if e.item in item_ids:
+                    raise RuntimeError(f"new quarantine item ref {e.item} opened twice")
+                item_ids[e.item] = iid
+            row_ids = {e.decision: qid for e, qid in zip(rows, sorted(new_rows), strict=True)}  # type: ignore[misc]
+            if len(row_ids) != len(rows):
+                raise RuntimeError("a quarantined decision was recorded twice in one run")
+
+        def item(ref: int) -> int:
+            return ref if ref > 0 else item_ids[ref]
+
+        # Order checks that the one-by-one application enforced (or that would make set-based results differ).
+        resolved: set[int] = set()
+        released: set[int] = set()
         for e in events:
-            if e.kind == EV_OPEN:
-                cur.execute(
-                    """INSERT INTO raw.quarantine_item (scheme_code, reason, opened_run_id)
-                       VALUES (%s, %s, %s) RETURNING item_id""",
-                    (e.scheme_code, e.reason, run_id),
-                )
-                item_ids[e.item] = cur.fetchone()[0]  # type: ignore[index]
-                stats["items_opened"] += 1
-            elif e.kind == EV_ROW:
-                assert e.decision is not None
-                d = decisions[e.decision]
-                r = d.row
-                cur.execute(
-                    """INSERT INTO raw.quarantine
-                              (run_id, scheme_code, nav_date, nav_text, reason, detail, raw_line, item_id)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                       ON CONFLICT DO NOTHING RETURNING id""",
-                    (
-                        run_id,
-                        r.scheme_code if r else None,
-                        r.nav_date if r else None,
-                        r.nav_text if r else None,
-                        d.reason,
-                        d.detail,
-                        d.raw_line,
-                        item(e.item),
-                    ),
-                )
-                got = cur.fetchone()
-                if got is None:
-                    raise RuntimeError(f"quarantine row for line {d.raw_line!r} ({d.reason}) was already recorded")
-                row_ids[e.decision] = got[0]
-                stats["rows_recorded"] += 1
-            elif e.kind == EV_MARK:
-                cur.execute(
-                    """UPDATE raw.quarantine_item SET review_mark = %s, detail = %s, updated_at = now()
-                        WHERE item_id = %s AND resolution IS NULL""",
-                    (e.value, e.detail, item(e.item)),
-                )
-                if cur.rowcount != 1:
-                    raise RuntimeError(f"could not mark quarantine item {item(e.item)}: not open")
-                stats["items_marked"] += 1
-            elif e.kind == EV_RESOLVE:
-                iid = item(e.item)
-                cur.execute(
-                    """UPDATE raw.quarantine_item
-                          SET resolution = %s, resolved_at = now(), resolved_run_id = %s, detail = %s,
-                              updated_at = now()
-                        WHERE item_id = %s AND resolution IS NULL""",
-                    (e.value, run_id, e.detail, iid),
-                )
-                if cur.rowcount != 1:
-                    raise RuntimeError(f"could not resolve quarantine item {iid}: not open")
-                cur.execute(
-                    """UPDATE raw.quarantine SET resolution = %s, resolved_at = now()
-                        WHERE item_id = %s AND resolution IS NULL""",
-                    (e.value, iid),
-                )
-                stats["items_resolved"] += 1
+            if e.kind == EV_RESOLVE:
+                if item(e.item) in resolved:
+                    raise RuntimeError(f"could not resolve quarantine item {item(e.item)}: not open")
+                resolved.add(item(e.item))
+            elif e.kind == EV_MARK and item(e.item) in resolved:
+                raise RuntimeError(f"could not mark quarantine item {item(e.item)}: not open")
+            elif e.kind == EV_ROW and item(e.item) in resolved:
+                raise RuntimeError(f"quarantine row recorded in item {item(e.item)} after it was resolved")
             elif e.kind == EV_RELEASE:
                 qid = e.quarantine_id if e.quarantine_id is not None else row_ids[e.decision]  # type: ignore[index]
-                cur.execute(
-                    "UPDATE raw.quarantine SET loaded_run_id = %s WHERE id = %s AND loaded_run_id IS NULL",
-                    (run_id, qid),
-                )
-                if cur.rowcount != 1:
+                if qid in released:
                     raise RuntimeError(f"could not release quarantine row {qid}: missing or already loaded")
-                stats["rows_released"] += 1
-            else:  # pragma: no cover - validate only emits the kinds above
-                raise ValueError(f"unknown item event {e.kind!r}")
+                released.add(qid)
+
+        # 2. Open items.
+        if opens:
+            cur.execute(
+                """INSERT INTO raw.quarantine_item (item_id, scheme_code, reason, opened_run_id)
+                   SELECT t.item_id, t.scheme_code, t.reason, %s
+                     FROM unnest(%s::bigint[], %s::integer[], %s::text[]) AS t(item_id, scheme_code, reason)
+                    ORDER BY t.item_id""",
+                (run_id, [item_ids[e.item] for e in opens], [e.scheme_code for e in opens], [e.reason for e in opens]),
+            )
+            if cur.rowcount != len(opens):
+                raise RuntimeError(f"opened {cur.rowcount} quarantine items, expected {len(opens)}")
+            stats["items_opened"] = len(opens)
+
+        # 3. Record rows in their items.
+        if rows:
+            ds = [decisions[e.decision] for e in rows]  # type: ignore[index]
+            cur.execute(
+                """INSERT INTO raw.quarantine
+                          (id, run_id, scheme_code, nav_date, nav_text, reason, detail, raw_line, item_id)
+                   SELECT t.id, %s, t.scheme_code, t.nav_date, t.nav_text, t.reason, t.detail, t.raw_line, t.item_id
+                     FROM unnest(%s::bigint[], %s::integer[], %s::date[], %s::text[], %s::text[], %s::text[],
+                                 %s::text[], %s::bigint[])
+                          AS t(id, scheme_code, nav_date, nav_text, reason, detail, raw_line, item_id)
+                    ORDER BY t.id
+                   ON CONFLICT DO NOTHING RETURNING id""",
+                (
+                    run_id,
+                    [row_ids[e.decision] for e in rows],  # type: ignore[index]
+                    [d.row.scheme_code if d.row else None for d in ds],
+                    [d.row.nav_date if d.row else None for d in ds],
+                    [d.row.nav_text if d.row else None for d in ds],
+                    [d.reason for d in ds],
+                    [d.detail for d in ds],
+                    [d.raw_line for d in ds],
+                    [item(e.item) for e in rows],
+                ),
+            )
+            written = {r[0] for r in cur.fetchall()}
+            for e, d in zip(rows, ds, strict=True):
+                if row_ids[e.decision] not in written:  # type: ignore[index]
+                    raise RuntimeError(f"quarantine row for line {d.raw_line!r} ({d.reason}) was already recorded")
+            stats["rows_recorded"] = len(rows)
+
+        # 4. Marks: the last mark of each item wins, as when applied in order.
+        marks = {item(e.item): e for e in events if e.kind == EV_MARK}
+        if marks:
+            ids = list(marks)
+            cur.execute(
+                """UPDATE raw.quarantine_item i SET review_mark = t.mark, detail = t.detail, updated_at = now()
+                     FROM unnest(%s::bigint[], %s::text[], %s::text[]) AS t(item_id, mark, detail)
+                    WHERE i.item_id = t.item_id AND i.resolution IS NULL
+                RETURNING i.item_id""",
+                (ids, [marks[i].value for i in ids], [marks[i].detail for i in ids]),
+            )
+            done = {r[0] for r in cur.fetchall()}
+            for iid in ids:
+                if iid not in done:
+                    raise RuntimeError(f"could not mark quarantine item {iid}: not open")
+            stats["items_marked"] = sum(1 for e in events if e.kind == EV_MARK)
+
+        # 5. Resolve items and their open rows.
+        resolves = [e for e in events if e.kind == EV_RESOLVE]
+        if resolves:
+            ids = [item(e.item) for e in resolves]
+            cur.execute(
+                """WITH t AS (
+                       SELECT * FROM unnest(%s::bigint[], %s::text[], %s::text[]) AS t(item_id, resolution, detail)),
+                   i AS (
+                       UPDATE raw.quarantine_item i
+                          SET resolution = t.resolution, resolved_at = now(), resolved_run_id = %s,
+                              detail = t.detail, updated_at = now()
+                         FROM t
+                        WHERE i.item_id = t.item_id AND i.resolution IS NULL
+                       RETURNING i.item_id, i.resolution),
+                   q AS (
+                       UPDATE raw.quarantine q SET resolution = i.resolution, resolved_at = now()
+                         FROM i
+                        WHERE q.item_id = i.item_id AND q.resolution IS NULL
+                       RETURNING 1)
+                   SELECT item_id FROM i""",
+                (ids, [e.value for e in resolves], [e.detail for e in resolves], run_id),
+            )
+            done = {r[0] for r in cur.fetchall()}
+            for iid in ids:
+                if iid not in done:
+                    raise RuntimeError(f"could not resolve quarantine item {iid}: not open")
+            stats["items_resolved"] = len(resolves)
+
+        # 6. Mark released rows as loaded.
+        if released:
+            ids = [e.quarantine_id if e.quarantine_id is not None else row_ids[e.decision]  # type: ignore[index]
+                   for e in events if e.kind == EV_RELEASE]  # fmt: skip
+            cur.execute(
+                """UPDATE raw.quarantine SET loaded_run_id = %s
+                    WHERE id = ANY(%s::bigint[]) AND loaded_run_id IS NULL
+                RETURNING id""",
+                (run_id, ids),
+            )
+            done = {r[0] for r in cur.fetchall()}
+            for qid in ids:
+                if qid not in done:
+                    raise RuntimeError(f"could not release quarantine row {qid}: missing or already loaded")
+            stats["rows_released"] = len(ids)
     return stats
 
 

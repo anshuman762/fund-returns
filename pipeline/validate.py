@@ -88,7 +88,7 @@ RES_REJECTED = "rejected_reverted"
 MARK_EXTREME = "extreme_move"
 MARK_AMBIGUOUS = "ambiguous"
 
-# Item events, applied in order by pipeline.db.apply_item_events
+# Item events, applied by pipeline.db.apply_item_events (set-based, same result as applying them in order)
 EV_OPEN = "open"
 EV_ROW = "row"
 EV_MARK = "mark"
