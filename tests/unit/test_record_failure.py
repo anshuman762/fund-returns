@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline import amfi, backfill, db, ingest_daily, load
+from pipeline import amfi, backfill, db, ingest_daily, load, recheck
 
 
 class ConnectionLost(Exception):
@@ -70,8 +70,17 @@ def test_daily_ingest_reraises_original_error_when_finish_run_fails(fake_db, tmp
     assert fake_db == [("start_run", ingest_daily.JOB)]
 
 
-def test_backfill_reraises_original_error_when_finish_run_fails(fake_db, tmp_path: Path):
+def test_backfill_reraises_original_error_when_finish_run_fails(fake_db, monkeypatch, tmp_path: Path):
+    # Before the first window the backfill looks for orphan 'running' rows and for rows still to re-check
+    # (METRICS.md 8.3.7). Neither exists here, so the re-check itself must not run.
+    monkeypatch.setattr(db, "stale_running_runs", lambda *a, **k: fake_db.append(("stale_running_runs",)) or [])
+    monkeypatch.setattr(recheck, "pending", lambda *a, **k: fake_db.append(("pending",)) or (0, 0))
+
+    def no_recheck(*_a, **_k):
+        raise AssertionError("the re-check ran with nothing pending")
+
+    monkeypatch.setattr(recheck, "run_recheck", no_recheck)
     (tmp_path / "2006-04-03_2006-04-04.txt").write_bytes(b"not an AMFI file\n")
     with pytest.raises(amfi.ParseError):
         backfill.run(date(2006, 4, 3), date(2006, 4, 4), window_days=2, sleep_s=0, file_dir=tmp_path)
-    assert fake_db == [("start_run", backfill.JOB)]
+    assert fake_db == [("stale_running_runs",), ("pending",), ("start_run", backfill.JOB)]

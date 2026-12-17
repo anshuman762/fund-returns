@@ -25,6 +25,7 @@ from pipeline.validate import (
     EV_ROW,
     HOLD_EXCLUDED_CLASS,
     INSERT,
+    N_MAX_DAYS,
     R_DAY_CHANGE,
     SKIPPED,
     SKIPPED_RESOLUTION,
@@ -129,6 +130,19 @@ def covered_windows(conn: psycopg.Connection, job: str) -> list[tuple[date, date
         (job,),
     ).fetchall()
     return [(r[0], r[1]) for r in rows]
+
+
+def stale_running_runs(conn: psycopg.Connection, job: str, hours: int) -> list[tuple[int, date | None, date | None]]:
+    """Runs of this job still 'running' with no finished_at, started more than `hours` ago (orphans left by a
+    cancelled job). They never cover a window: covered_windows reads only status 'success'."""
+    rows = conn.execute(
+        """SELECT run_id, window_start, window_end FROM raw.ingest_runs
+            WHERE job = %s AND status = 'running' AND finished_at IS NULL
+              AND started_at < now() - make_interval(hours => %s)
+            ORDER BY run_id""",
+        (job, hours),
+    ).fetchall()
+    return [(r[0], r[1], r[2]) for r in rows]
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -239,7 +253,7 @@ def nav_context(
     conn: psycopg.Connection,
 ) -> tuple[dict[Key, Decimal], dict[Key, tuple[date, Decimal]], dict[Key, tuple[date, Decimal]]]:
     """For each staged key: the NAV stored on that date, the latest stored NAV strictly before it (S) and the earliest
-    stored NAV strictly after it (N)."""
+    stored NAV strictly after it if it is at most N_MAX_DAYS (7) calendar days after it (N, METRICS.md 1.2.0 8.3.3)."""
     with conn.cursor() as cur:
         cur.execute(
             """SELECT k.scheme_code, k.nav_date, e.nav, p.nav_date, p.nav, f.nav_date, f.nav
@@ -252,7 +266,9 @@ def nav_context(
                  LEFT JOIN LATERAL (
                        SELECT n.nav_date, n.nav FROM ts.nav n
                         WHERE n.scheme_code = k.scheme_code AND n.nav_date > k.nav_date
-                        ORDER BY n.nav_date LIMIT 1) f ON true"""
+                          AND n.nav_date <= k.nav_date + %s::integer
+                        ORDER BY n.nav_date LIMIT 1) f ON true""",
+            (N_MAX_DAYS,),
         )
         existing: dict[Key, Decimal] = {}
         previous: dict[Key, tuple[date, Decimal]] = {}
@@ -309,29 +325,35 @@ def apply_navs(
     releases: Sequence[Release],
     run_id: int,
     source: str,
+    temp_table: str = "_nav",
 ) -> tuple[int, int]:
     """Upsert accepted rows and released quarantine rows. A stored NAV is replaced only when the value differs, and
     every replacement writes a raw.nav_audit row (old and new value). Returns (inserted, corrected) as counted by the
-    database."""
+    database. temp_table names the staging table (dropped at commit); a caller that writes rows of two sources in one
+    transaction passes a different name for each call."""
+    if not temp_table.isidentifier():
+        raise ValueError(f"bad temp table name {temp_table!r}")
     accepted = [
         (d.row.scheme_code, d.row.nav_date, d.row.nav) for d in decisions if d.outcome in (INSERT, CORRECT) and d.row
     ]
     accepted += [(r.scheme_code, r.nav_date, r.nav) for r in releases]
     if not accepted:
         return 0, 0
-    conn.execute("CREATE TEMP TABLE _nav (scheme_code integer, nav_date date, nav numeric(20,8)) ON COMMIT DROP")
+    conn.execute(
+        f"CREATE TEMP TABLE {temp_table} (scheme_code integer, nav_date date, nav numeric(20,8)) ON COMMIT DROP"
+    )
     with conn.cursor() as cur:
-        with cur.copy("COPY _nav (scheme_code, nav_date, nav) FROM STDIN") as copy:
+        with cur.copy(f"COPY {temp_table} (scheme_code, nav_date, nav) FROM STDIN") as copy:
             for row in accepted:
                 copy.write_row(row)
         cur.execute(
-            """WITH old AS (
+            f"""WITH old AS (
                    SELECT n.scheme_code, n.nav_date, n.nav
-                     FROM ts.nav n JOIN _nav s USING (scheme_code, nav_date)
+                     FROM ts.nav n JOIN {temp_table} s USING (scheme_code, nav_date)
                     WHERE n.nav IS DISTINCT FROM s.nav),
                up AS (
                    INSERT INTO ts.nav (scheme_code, nav_date, nav, source, run_id)
-                   SELECT scheme_code, nav_date, nav, %(source)s, %(run_id)s FROM _nav
+                   SELECT scheme_code, nav_date, nav, %(source)s, %(run_id)s FROM {temp_table}
                    ON CONFLICT (scheme_code, nav_date) DO UPDATE
                       SET nav = EXCLUDED.nav, source = EXCLUDED.source, run_id = EXCLUDED.run_id, ingested_at = now()
                     WHERE ts.nav.nav IS DISTINCT FROM EXCLUDED.nav

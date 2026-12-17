@@ -1,4 +1,4 @@
-"""METRICS.md section 8 (version 1.1.0) ingest validation. Pure functions: no I/O, no clock (``today`` is passed in).
+"""METRICS.md section 8 (version 1.2.0) ingest validation. Pure functions: no I/O, no clock (``today`` is passed in).
 
 What each rule does, by subsection:
 
@@ -7,11 +7,14 @@ What each rule does, by subsection:
        accepted (the master is refreshed from the same file). There is no launch-date check. Storage guards (bad date,
        NAV beyond NUMERIC(20,8), conflicting duplicates in one file, malformed lines) are quarantined as before.
 - 8.3  Day-on-day check against the stored neighbours S (latest stored before the row) and N (earliest stored after
-       it), and Q (latest row of the scheme's open day-change item, if dated after S and before the row), with
-       gap-scaled limits (8.3.2), a first-NAV floor of 1.0000 (8.3.4), and automatic confirmation or rejection of a
-       quarantined jump by the next NAV (8.3.5). Rows are decided per scheme in date order, and each decision counts
-       before the next row is checked (a row loaded earlier in the run becomes S; a row quarantined becomes Q).
+       it, only if at most 7 calendar days after the row: 8.3.3, new in 1.2.0), and Q (latest row of the scheme's
+       open day-change item, if dated after S and before the row), with gap-scaled limits (8.3.2), a first-NAV floor
+       of 1.0000 (8.3.4), and automatic confirmation or rejection of a quarantined jump by the next NAV (8.3.5). A row
+       with no S, no N within 7 days and no Q is a first NAV, even when later NAVs are stored. Rows are decided per
+       scheme in date order, and each decision counts before the next row is checked (a row loaded earlier in the run
+       becomes S; a row quarantined becomes Q).
 - 8.3.6 One open item per (scheme code, reason). A row with no usable code gets its own item.
+- 8.3.7 The one-off re-check of rows held under 1.1.0 by a distant N is in pipeline.recheck (it uses this module).
 - 8.4  Whole-load hold rule (daily file only): ``hold_check``.
 
 Interpretations where the text leaves a choice:
@@ -33,8 +36,8 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from pipeline.amfi import MalformedLine, NavRow
 
-# METRICS.md v1.1.0 section 8. Do not change here; ask the fund expert to change METRICS.md first.
-METRICS_VERSION = "1.1.0"
+# METRICS.md v1.2.0 section 8. Do not change here; ask the fund expert to change METRICS.md first.
+METRICS_VERSION = "1.2.0"
 DAY_CHANGE_LIMITS: dict[str, Decimal] = {  # 8.3.1
     "equity": Decimal("0.20"),
     "hybrid": Decimal("0.20"),
@@ -48,6 +51,7 @@ GAP_LIMIT_CAP = Decimal("0.50")  # 8.3.2: scaled limit never above 50%
 HALVING = Decimal("0.5")  # 8.3.2: NAV / ref <= 0.5 always fails; 8.3.5: confirm only if 0.5 < Q / S
 DOUBLING = Decimal("2")  # 8.3.2: NAV / ref >= 2 always fails; 8.3.5: confirm only if Q / S < 2
 FIRST_NAV_MIN = Decimal("1.0000")  # 8.3.4: a first NAV below this goes to review
+N_MAX_DAYS = 7  # 8.3.3 (1.2.0): a stored NAV after the row is N only if at most 7 calendar days after it
 
 HOLD_EXCLUDED_CLASS = "liquid_mm_overnight"  # 8.4: not counted in c(d)
 HOLD_WINDOW_DAYS = 30  # 8.4: stored dates from today - 30 to today - 1
@@ -292,7 +296,9 @@ def validate(
     existing:   (scheme_code, nav_date) -> NAV already stored in ts.nav.
     previous:   (scheme_code, nav_date) -> (date, NAV) of the latest stored NAV strictly before nav_date (S).
     today:      today's date in IST.
-    following:  (scheme_code, nav_date) -> (date, NAV) of the earliest stored NAV strictly after nav_date (N).
+    following:  (scheme_code, nav_date) -> (date, NAV) of the earliest stored NAV strictly after nav_date. It is
+                used as N only if dated at most N_MAX_DAYS after nav_date (8.3.3); a later one is ignored here even if
+                the caller passes it (pipeline.db.nav_context already leaves it out).
     open_items: (scheme_code, reason) -> the open quarantine item for that pair.
     recorded:   quarantine keys already in raw.quarantine (re-sightings change nothing).
     """
@@ -463,6 +469,8 @@ class _Validator:
 
         s = self._stored_before(code, d)
         n = self.following.get((code, d))
+        if n is not None and (n[0] - d).days > N_MAX_DAYS:
+            n = None  # 8.3.3 (1.2.0): a stored NAV more than 7 days after the row is not a reference
         st = self.items.get((code, R_DAY_CHANGE))
         q = st.latest if st is not None and st.latest is not None else None
         if q is not None and not (s is not None and s[0] < q.nav_date < d):
