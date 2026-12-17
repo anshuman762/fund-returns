@@ -1,8 +1,8 @@
 """Download AMFI files with the standard library only.
 
-GET with a timeout, at most 5 attempts with exponential backoff, then raise FetchError (the job fails loudly and
-Sentry alerts). Redirects are followed only to https://*.amfiindia.com (www.amfiindia.com redirects to
-portal.amfiindia.com).
+GET (or POST, when a body is given) with a timeout, at most 5 attempts with exponential backoff, then raise
+FetchError (the job fails loudly and Sentry alerts). Redirects are followed only to https://*.amfiindia.com
+(www.amfiindia.com redirects to portal.amfiindia.com); a POST follows only 307/308, keeping its body.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date
 
 from pipeline.amfi import format_amfi_date
@@ -46,6 +46,13 @@ class _AmfiOnlyRedirects(urllib.request.HTTPRedirectHandler):
         if not _host_allowed(newurl):
             raise FetchError(f"refusing redirect from {req.full_url} to {newurl} (not https://*.amfiindia.com)")
         log.info("following %s redirect to %s", code, newurl)
+        if req.data is not None:
+            # urllib would turn a redirected POST into a bodiless GET (301/302/303) or refuse it (307/308). Keep the
+            # method and body for 307/308; refuse the others so a POST never silently becomes a different request.
+            if code not in (307, 308):
+                raise FetchError(f"refusing {code} redirect of a POST from {req.full_url} to {newurl}")
+            hdrs = {k: v for k, v in req.header_items() if k.lower() not in ("host", "content-length")}
+            return urllib.request.Request(newurl, data=req.data, headers=hdrs, method="POST")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -63,15 +70,19 @@ def fetch(
     attempts: int = MAX_ATTEMPTS,
     base_delay: float = 2.0,
     sleep: Callable[[float], None] = time.sleep,
+    data: bytes | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> bytes:
-    """GET ``url`` and return the body. Backoff between attempts: base_delay * 2**(n-1) seconds (2, 4, 8, 16)."""
+    """GET ``url`` (POST ``data`` when given) and return the body. ``headers`` are added to (and may replace) the
+    default User-Agent and Accept. Backoff between attempts: base_delay * 2**(n-1) seconds (2, 4, 8, 16)."""
     if not _host_allowed(url):
         raise FetchError(f"refusing to fetch {url}: only https://*.amfiindia.com is allowed")
     attempts = max(1, min(attempts, MAX_ATTEMPTS))
     last_error: BaseException | None = None
     for attempt in range(1, attempts + 1):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/plain,*/*"})
+            hdrs = {"User-Agent": USER_AGENT, "Accept": "text/plain,*/*", **(headers or {})}
+            req = urllib.request.Request(url, data=data, headers=hdrs, method="POST" if data is not None else "GET")
             with _opener.open(req, timeout=timeout) as resp:
                 body = resp.read(MAX_BYTES + 1)
             if len(body) > MAX_BYTES:

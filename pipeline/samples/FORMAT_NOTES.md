@@ -23,3 +23,17 @@
 - 01-02 Dec 2026: 17,682 data rows for 2 days (about 8,800 schemes a day).
 - 03-04 Apr 2006: 3,585 rows, 1,800 scheme codes. Plan and Option blank. 60 rows with non-numeric NAVs:
   "#DIV/0!", "#N/A", "B.C.", "-", and "1000(Div0.1817645)" style values.
+
+## Fund Performance API (NOT observed by us yet; read from amfipy 0.3.0 source on 2026-12-17)
+- Page: https://www.amfiindia.com/otherdata/fund-performance. Its table and Excel export are built in the browser.
+- All POST, JSON body, base https://www.amfiindia.com/gateway/pollingsebi, sent with Referer set to the page:
+  `/api/amfi/fundperformancefilters` body `{}`; `/api/amfi/getsubcategory` body `{"category": <id>}`;
+  `/api/amfi/fundperformance` body `{"maturityType": 1, "category": <id>, "subCategory": <id>, "mfid": 0,
+  "reportDate": "DD-Mon-YYYY"}`. Responses are wrapped as `{"data": ...}`; values are strings.
+- amfipy's notes: maturityType 1 = Open Ended, 2 = Close Ended; category 1 Equity, 2 Debt, 3 Hybrid, 4 Solution
+  Oriented, 5 Other; mfid 0 = all AMCs; reportDate must be a business date. Our loader reads these ids from the
+  filters response instead of hard-coding them.
+- `amfi_performance_flat_SYNTHETIC.json` and `amfi_performance_split_SYNTHETIC.json` are SYNTHETIC envelopes written
+  by `make_amfi_performance_samples.py`: the API shapes are our guess (flat = amfipy's documented record fields;
+  split = Regular/Direct side by side, as AMFI's page shows), NAVs and codes come from navall_sample.txt, and every
+  return is a random number. Replace them with a real landed envelope after the first run on Render.

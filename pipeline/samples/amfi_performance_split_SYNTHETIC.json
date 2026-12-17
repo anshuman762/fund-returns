@@ -1,0 +1,147 @@
+{
+ "maturity_type_id": 1,
+ "mfid": 0,
+ "notes": [
+  "SYNTHETIC sample built by pipeline/samples/make_amfi_performance_samples.py; returns are random, not AMFI's"
+ ],
+ "report_date": "2026-12-16",
+ "responses": [
+  {
+   "body": "{\"data\":{\"maturityTypeList\":[{\"name\":\"Open Ended\",\"id\":1},{\"name\":\"Close Ended\",\"id\":2}],\"investmentTypeList\":[{\"name\":\"Equity\",\"id\":1},{\"name\":\"Debt\",\"id\":2},{\"name\":\"Hybrid\",\"id\":3},{\"name\":\"Solution Oriented\",\"id\":4},{\"name\":\"Other\",\"id\":5}],\"mutualFundList\":[{\"name\":\"All\",\"id\":0}]}}",
+   "kind": "filters",
+   "payload": {},
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformancefilters"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Large Cap Fund\",\"id\":1},{\"name\":\"Mid Cap Fund\",\"id\":2}]}",
+   "category_name": "Equity",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 1
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Liquid Fund\",\"id\":11}]}",
+   "category_name": "Debt",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 2
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Aggressive Hybrid Fund\",\"id\":21}]}",
+   "category_name": "Hybrid",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 3
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Childrens Fund\",\"id\":31}]}",
+   "category_name": "Solution Oriented",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 4
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Index Funds\",\"id\":41}]}",
+   "category_name": "Other",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 5
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "{\"data\":[{\"schemeName\":\"Aditya Birla Sun Life Large Cap Fund\",\"benchmark\":\"Synthetic Benchmark TRI\",\"riskometerScheme\":\"Very High\",\"riskometerBenchmark\":\"Very High\",\"navDate\":\"16-Dec-2026\",\"schemeCodeRegular\":\"103174\",\"navRegular\":\"546.84\",\"return1YearRegular\":\"5.08\",\"return3YearRegular\":\"26.47\",\"return5YearRegular\":\"10.17\",\"return10YearRegular\":\"5.98\",\"returnSinceLaunchRegular\":\"10.68\",\"schemeCodeDirect\":\"119528\",\"navDirect\":\"609.89\",\"return1YearDirect\":\"11.98\",\"return3YearDirect\":\"1.14\",\"return5YearDirect\":\"10.57\",\"return10YearDirect\":\"22.61\",\"returnSinceLaunchDirect\":\"-0.33\",\"return1YearBenchmark\":\"19.33\",\"return3YearBenchmark\":\"19.84\",\"return5YearBenchmark\":\"-5.38\",\"return10YearBenchmark\":\"23\",\"returnSinceLaunchBenchmark\":\"6.02\",\"dailyAUM\":\"75740.33\"},{\"schemeName\":\"BAJAJ FINSERV LARGE CAP FUND\",\"benchmark\":\"Synthetic Benchmark TRI\",\"riskometerScheme\":\"Very High\",\"riskometerBenchmark\":\"Very High\",\"navDate\":\"16-Dec-2026\",\"schemeCodeRegular\":\"\",\"navRegular\":\"\",\"return1YearRegular\":\"\",\"return3YearRegular\":\"\",\"return5YearRegular\":\"\",\"return10YearRegular\":\"\",\"returnSinceLaunchRegular\":\"\",\"schemeCodeDirect\":\"152783\",\"navDirect\":\"11.013\",\"return1YearDirect\":\"-9.83\",\"return3YearDirect\":\"0.27\",\"return5YearDirect\":\"27.25\",\"return10YearDirect\":\"-0.06\",\"returnSinceLaunchDirect\":\"-2.19\",\"return1YearBenchmark\":\"-2.43\",\"return3YearBenchmark\":\"4.17\",\"return5YearBenchmark\":\"13.43\",\"return10YearBenchmark\":\"17.27\",\"returnSinceLaunchBenchmark\":\"28.06\",\"dailyAUM\":\"16938.94\"}]}",
+   "category_name": "Equity",
+   "kind": "performance",
+   "payload": {
+    "category": 1,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 1
+   },
+   "sub_category_name": "Large Cap Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "{\"data\":[]}",
+   "category_name": "Equity",
+   "kind": "performance",
+   "payload": {
+    "category": 1,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 2
+   },
+   "sub_category_name": "Mid Cap Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "{\"data\":[{\"schemeName\":\"BANDHAN LIQUID Fund\",\"benchmark\":\"Synthetic Benchmark TRI\",\"riskometerScheme\":\"Very High\",\"riskometerBenchmark\":\"Very High\",\"navDate\":\"16-Dec-2026\",\"schemeCodeRegular\":\"108690\",\"navRegular\":\"3444.3705\",\"return1YearRegular\":\"12.84\",\"return3YearRegular\":\"-0.12\",\"return5YearRegular\":\"-8.72\",\"return10YearRegular\":\"-5.61\",\"returnSinceLaunchRegular\":\"8.4\",\"schemeCodeDirect\":\"\",\"navDirect\":\"\",\"return1YearDirect\":\"\",\"return3YearDirect\":\"\",\"return5YearDirect\":\"\",\"return10YearDirect\":\"\",\"returnSinceLaunchDirect\":\"\",\"return1YearBenchmark\":\"18.77\",\"return3YearBenchmark\":\"16.22\",\"return5YearBenchmark\":\"-0.22\",\"return10YearBenchmark\":\"24.31\",\"returnSinceLaunchBenchmark\":\"20.79\",\"dailyAUM\":\"89374.69\"}]}",
+   "category_name": "Debt",
+   "kind": "performance",
+   "payload": {
+    "category": 2,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 11
+   },
+   "sub_category_name": "Liquid Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "{\"data\":[]}",
+   "category_name": "Hybrid",
+   "kind": "performance",
+   "payload": {
+    "category": 3,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 21
+   },
+   "sub_category_name": "Aggressive Hybrid Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "{\"data\":[{\"schemeName\":\"Axis Children's Fund\",\"benchmark\":\"Synthetic Benchmark TRI\",\"riskometerScheme\":\"Very High\",\"riskometerBenchmark\":\"Very High\",\"navDate\":\"16-Dec-2026\",\"schemeCodeRegular\":\"135759\",\"navRegular\":\"27.5710\",\"return1YearRegular\":\"-6.6\",\"return3YearRegular\":\"13.1\",\"return5YearRegular\":\"3.5\",\"return10YearRegular\":\"6.1\",\"returnSinceLaunchRegular\":\"27.81\",\"schemeCodeDirect\":\"135762\",\"navDirect\":\"31.7315\",\"return1YearDirect\":\"-7.82\",\"return3YearDirect\":\"1.79\",\"return5YearDirect\":\"5.42\",\"return10YearDirect\":\"-2.8\",\"returnSinceLaunchDirect\":\"20.61\",\"return1YearBenchmark\":\"-8.68\",\"return3YearBenchmark\":\"26.98\",\"return5YearBenchmark\":\"3.2\",\"return10YearBenchmark\":\"-8.4\",\"returnSinceLaunchBenchmark\":\"27.74\",\"dailyAUM\":\"11634.13\"}]}",
+   "category_name": "Solution Oriented",
+   "kind": "performance",
+   "payload": {
+    "category": 4,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 31
+   },
+   "sub_category_name": "Childrens Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "{\"data\":[{\"schemeName\":\"Aditya Birla Sun Life Crisil IBX 50:50 Gilt Plus SDL Apr 2028 Index Fund\",\"benchmark\":\"Synthetic Benchmark TRI\",\"riskometerScheme\":\"Very High\",\"riskometerBenchmark\":\"Very High\",\"navDate\":\"16-Dec-2026\",\"schemeCodeRegular\":\"\",\"navRegular\":\"\",\"return1YearRegular\":\"\",\"return3YearRegular\":\"\",\"return5YearRegular\":\"\",\"return10YearRegular\":\"\",\"returnSinceLaunchRegular\":\"\",\"schemeCodeDirect\":\"150702\",\"navDirect\":\"13.5135\",\"return1YearDirect\":\"12.12\",\"return3YearDirect\":\"-6.64\",\"return5YearDirect\":\"17.72\",\"return10YearDirect\":\"2.25\",\"returnSinceLaunchDirect\":\"26.99\",\"return1YearBenchmark\":\"6.47\",\"return3YearBenchmark\":\"-9.51\",\"return5YearBenchmark\":\"10.29\",\"return10YearBenchmark\":\"-6.69\",\"returnSinceLaunchBenchmark\":\"18.98\",\"dailyAUM\":\"55740.54\"}]}",
+   "category_name": "Other",
+   "kind": "performance",
+   "payload": {
+    "category": 5,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 41
+   },
+   "sub_category_name": "Index Funds",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  }
+ ],
+ "source": "amfi_performance",
+ "synthetic": true
+}
