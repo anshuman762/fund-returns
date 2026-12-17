@@ -1,0 +1,147 @@
+{
+ "maturity_type_id": 1,
+ "mfid": 0,
+ "notes": [
+  "SYNTHETIC sample built by pipeline/samples/make_amfi_performance_samples.py; returns are random, not AMFI's"
+ ],
+ "report_date": "2026-12-16",
+ "responses": [
+  {
+   "body": "{\"data\":{\"maturityTypeList\":[{\"name\":\"Open Ended\",\"id\":1},{\"name\":\"Close Ended\",\"id\":2}],\"investmentTypeList\":[{\"name\":\"Equity\",\"id\":1},{\"name\":\"Debt\",\"id\":2},{\"name\":\"Hybrid\",\"id\":3},{\"name\":\"Solution Oriented\",\"id\":4},{\"name\":\"Other\",\"id\":5}],\"mutualFundList\":[{\"name\":\"All\",\"id\":0}]}}",
+   "kind": "filters",
+   "payload": {},
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformancefilters"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Large Cap Fund\",\"id\":1},{\"name\":\"Mid Cap Fund\",\"id\":2}]}",
+   "category_name": "Equity",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 1
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Liquid Fund\",\"id\":11}]}",
+   "category_name": "Debt",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 2
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Aggressive Hybrid Fund\",\"id\":21}]}",
+   "category_name": "Hybrid",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 3
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Childrens Fund\",\"id\":31}]}",
+   "category_name": "Solution Oriented",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 4
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "{\"data\":[{\"name\":\"Index Funds\",\"id\":41}]}",
+   "category_name": "Other",
+   "kind": "sub_categories",
+   "payload": {
+    "category": 5
+   },
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/getsubcategory"
+  },
+  {
+   "body": "[{\"Scheme_Code\":\"119528\",\"Scheme_Name\":\"Aditya Birla Sun Life Large Cap Fund - Direct Plan - GROWTH\",\"Category\":\"Equity\",\"Sub_Category\":\"Large Cap Fund\",\"NAV\":\"609.89\",\"Returns_1yr\":\"-4.21\",\"Returns_3yr\":\"1.04\",\"Returns_5yr\":\"17.94\",\"Benchmark_Returns_1yr\":\"24.71\",\"Benchmark_Returns_3yr\":\"2.91\",\"Benchmark_Returns_5yr\":\"22.38\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"70017.71\"},{\"Scheme_Code\":\"119527\",\"Scheme_Name\":\"Aditya Birla Sun Life Large Cap Fund - Regular Plan - Growth\",\"Category\":\"Equity\",\"Sub_Category\":\"Large Cap Fund\",\"NAV\":\"91.24\",\"Returns_1yr\":\"-10.59\",\"Returns_3yr\":\"-0.52\",\"Returns_5yr\":\"4.26\",\"Benchmark_Returns_1yr\":\"23.21\",\"Benchmark_Returns_3yr\":\"4.43\",\"Benchmark_Returns_5yr\":\"24.76\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"36248.17\"},{\"Scheme_Code\":\"103174\",\"Scheme_Name\":\"Aditya Birla Sun Life Large Cap Fund - Regular Plan - GROWTH\",\"Category\":\"Equity\",\"Sub_Category\":\"Large Cap Fund\",\"NAV\":\"546.84\",\"Returns_1yr\":\"27.5\",\"Returns_3yr\":\"25.01\",\"Returns_5yr\":\"15.74\",\"Benchmark_Returns_1yr\":\"-6.68\",\"Benchmark_Returns_3yr\":\"9.86\",\"Benchmark_Returns_5yr\":\"1.68\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"7619.97\"},{\"Scheme_Code\":\"103173\",\"Scheme_Name\":\"Aditya Birla Sun Life Large Cap Fund - Regular Plan - IDCW\",\"Category\":\"Equity\",\"Sub_Category\":\"Large Cap Fund\",\"NAV\":\"37.86\",\"Returns_1yr\":\"31.41\",\"Returns_3yr\":\"-2.92\",\"Returns_5yr\":\"17.93\",\"Benchmark_Returns_1yr\":\"35.02\",\"Benchmark_Returns_3yr\":\"1.98\",\"Benchmark_Returns_5yr\":\"12.01\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"62850.59\"},{\"Scheme_Code\":\"152783\",\"Scheme_Name\":\"BAJAJ FINSERV LARGE CAP FUND - Direct Plan - Growth\",\"Category\":\"Equity\",\"Sub_Category\":\"Large Cap Fund\",\"NAV\":\"11.013\",\"Returns_1yr\":\"-3.63\",\"Returns_3yr\":\"\",\"Returns_5yr\":\"-\",\"Benchmark_Returns_1yr\":\"13.82\",\"Benchmark_Returns_3yr\":\"N.A.\",\"Benchmark_Returns_5yr\":null,\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"72091.92\"}]",
+   "category_name": "Equity",
+   "kind": "performance",
+   "payload": {
+    "category": 1,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 1
+   },
+   "sub_category_name": "Large Cap Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "{\"data\":[{\"Scheme_Code\":\"\",\"Scheme_Name\":\"Synthetic record without a scheme code\",\"Category\":\"Equity\",\"Sub_Category\":\"Large Cap Fund\",\"NAV\":\"609.89\",\"Returns_1yr\":\"-4.21\",\"Returns_3yr\":\"1.04\",\"Returns_5yr\":\"17.94\",\"Benchmark_Returns_1yr\":\"24.71\",\"Benchmark_Returns_3yr\":\"2.91\",\"Benchmark_Returns_5yr\":\"22.38\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"70017.71\"},{\"Scheme_Code\":\"990001\",\"Scheme_Name\":\"Synthetic bad number\",\"Category\":\"Equity\",\"Sub_Category\":\"Large Cap Fund\",\"NAV\":\"609.89\",\"Returns_1yr\":\"12.3.4\",\"Returns_3yr\":\"1.04\",\"Returns_5yr\":\"17.94\",\"Benchmark_Returns_1yr\":\"24.71\",\"Benchmark_Returns_3yr\":\"2.91\",\"Benchmark_Returns_5yr\":\"22.38\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"70017.71\"},{\"Scheme_Code\":\"990002\",\"Scheme_Name\":\"Synthetic other date\",\"Category\":\"Equity\",\"Sub_Category\":\"Large Cap Fund\",\"NAV\":\"609.89\",\"Returns_1yr\":\"-4.21\",\"Returns_3yr\":\"1.04\",\"Returns_5yr\":\"17.94\",\"Benchmark_Returns_1yr\":\"24.71\",\"Benchmark_Returns_3yr\":\"2.91\",\"Benchmark_Returns_5yr\":\"22.38\",\"Report_Date\":\"15-Dec-2026\",\"Daily_AUM_Cr\":\"70017.71\"},{\"Scheme_Code\":\"119528\",\"Scheme_Name\":\"Aditya Birla Sun Life Large Cap Fund - Direct Plan - GROWTH\",\"Category\":\"Equity\",\"Sub_Category\":\"Large Cap Fund\",\"NAV\":\"609.89\",\"Returns_1yr\":\"-4.21\",\"Returns_3yr\":\"1.04\",\"Returns_5yr\":\"17.94\",\"Benchmark_Returns_1yr\":\"24.71\",\"Benchmark_Returns_3yr\":\"2.91\",\"Benchmark_Returns_5yr\":\"22.38\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"70017.71\"}]}",
+   "category_name": "Equity",
+   "kind": "performance",
+   "payload": {
+    "category": 1,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 2
+   },
+   "sub_category_name": "Mid Cap Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "[{\"Scheme_Code\":\"108692\",\"Scheme_Name\":\"BANDHAN LIQUID Fund - Regular Plan - Daily IDCW\",\"Category\":\"Debt\",\"Sub_Category\":\"Liquid Fund\",\"NAV\":1001.4161,\"Returns_1yr\":\"21.46\",\"Returns_3yr\":\"2.24\",\"Returns_5yr\":\"18.22\",\"Benchmark_Returns_1yr\":\"23.57\",\"Benchmark_Returns_3yr\":\"13.27\",\"Benchmark_Returns_5yr\":\"15.87\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"89651.92\"},{\"Scheme_Code\":\"108690\",\"Scheme_Name\":\"BANDHAN LIQUID Fund - Regular Plan - Growth\",\"Category\":\"Debt\",\"Sub_Category\":\"Liquid Fund\",\"NAV\":\"3444.3705\",\"Returns_1yr\":\"2.72\",\"Returns_3yr\":\"16.86\",\"Returns_5yr\":\"23.37\",\"Benchmark_Returns_1yr\":\"-14.43\",\"Benchmark_Returns_3yr\":\"-2.43\",\"Benchmark_Returns_5yr\":\"16.17\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"27117.75\"}]",
+   "category_name": "Debt",
+   "kind": "performance",
+   "payload": {
+    "category": 2,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 11
+   },
+   "sub_category_name": "Liquid Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "[]",
+   "category_name": "Hybrid",
+   "kind": "performance",
+   "payload": {
+    "category": 3,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 21
+   },
+   "sub_category_name": "Aggressive Hybrid Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "[{\"Scheme_Code\":\"135762\",\"Scheme_Name\":\"Axis Children's Fund - Direct Plan - Growth Option\",\"Category\":\"Solution Oriented\",\"Sub_Category\":\"Childrens Fund\",\"NAV\":\"31.7315\",\"Returns_1yr\":\"-8.76\",\"Returns_3yr\":\"12.99\",\"Returns_5yr\":\"8.38\",\"Benchmark_Returns_1yr\":\"30.16\",\"Benchmark_Returns_3yr\":\"16.6\",\"Benchmark_Returns_5yr\":\"20.33\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"80052.91\"},{\"Scheme_Code\":\"135765\",\"Scheme_Name\":\"Axis Children's Fund - Direct Plan - IDCW Option\",\"Category\":\"Solution Oriented\",\"Sub_Category\":\"Childrens Fund\",\"NAV\":\"29.2305\",\"Returns_1yr\":\"-2.04\",\"Returns_3yr\":\"20.27\",\"Returns_5yr\":\"10.26\",\"Benchmark_Returns_1yr\":\"-9.94\",\"Benchmark_Returns_3yr\":\"19.76\",\"Benchmark_Returns_5yr\":\"2.07\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"77903.12\"},{\"Scheme_Code\":\"135759\",\"Scheme_Name\":\"Axis Children's Fund - Regular Plan - Growth Option\",\"Category\":\"Solution Oriented\",\"Sub_Category\":\"Childrens Fund\",\"NAV\":\"27.5710\",\"Returns_1yr\":\"26.22\",\"Returns_3yr\":\"30\",\"Returns_5yr\":\"12.63\",\"Benchmark_Returns_1yr\":\"32.09\",\"Benchmark_Returns_3yr\":\"11.84\",\"Benchmark_Returns_5yr\":\"12.86\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"5580.1\"},{\"Scheme_Code\":\"135763\",\"Scheme_Name\":\"Axis Children's Fund - Direct Plan - IDCW Option\",\"Category\":\"Solution Oriented\",\"Sub_Category\":\"Childrens Fund\",\"NAV\":\"29.2857\",\"Returns_1yr\":\"37.61\",\"Returns_3yr\":\"21.93\",\"Returns_5yr\":\"17.66\",\"Benchmark_Returns_1yr\":\"32.26\",\"Benchmark_Returns_3yr\":\"12.87\",\"Benchmark_Returns_5yr\":\"5.66\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"58082.46\"}]",
+   "category_name": "Solution Oriented",
+   "kind": "performance",
+   "payload": {
+    "category": 4,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 31
+   },
+   "sub_category_name": "Childrens Fund",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  },
+  {
+   "body": "[{\"Scheme_Code\":\"150702\",\"Scheme_Name\":\"Aditya Birla Sun Life Crisil IBX 50:50 Gilt Plus SDL Apr 2028 Index Fund - Direct Plan - GROWTH\",\"Category\":\"Other\",\"Sub_Category\":\"Index Funds\",\"NAV\":\"13.5135\",\"Returns_1yr\":\"40.78\",\"Returns_3yr\":\"2.51\",\"Returns_5yr\":\"9.02\",\"Benchmark_Returns_1yr\":\"8.99\",\"Benchmark_Returns_3yr\":\"13.19\",\"Benchmark_Returns_5yr\":\"5.81\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"60809.79\"},{\"Scheme_Code\":\"150704\",\"Scheme_Name\":\"Aditya Birla Sun Life Crisil IBX 50:50 Gilt Plus SDL Apr 2028 Index Fund - Direct Plan - IDCW Payout\",\"Category\":\"Other\",\"Sub_Category\":\"Index Funds\",\"NAV\":\"13.5106\",\"Returns_1yr\":\"1.38\",\"Returns_3yr\":\"27.48\",\"Returns_5yr\":\"25\",\"Benchmark_Returns_1yr\":\"26.75\",\"Benchmark_Returns_3yr\":\"18.99\",\"Benchmark_Returns_5yr\":\"16.28\",\"Report_Date\":\"16-Dec-2026\",\"Daily_AUM_Cr\":\"45249.69\"}]",
+   "category_name": "Other",
+   "kind": "performance",
+   "payload": {
+    "category": 5,
+    "maturityType": 1,
+    "mfid": 0,
+    "reportDate": "16-Dec-2026",
+    "subCategory": 41
+   },
+   "sub_category_name": "Index Funds",
+   "url": "https://www.amfiindia.com/gateway/pollingsebi/api/amfi/fundperformance"
+  }
+ ],
+ "source": "amfi_performance",
+ "synthetic": true
+}
