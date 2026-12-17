@@ -19,7 +19,7 @@ Rules (METRICS.md §0.5, CLAUDE.md "Numbers and precision")
 
 - PASS when ``|engine − expert| / |expert| ≤ 1e-7``.
 - When the expert value is exactly 0, PASS only if the engine value is exactly 0 (a relative difference is
-  undefined there; see the open question in expert/calc.py).
+  undefined there; METRICS.md 1.2.1 section 0.5).
 - Both null: PASS if the engine gave no reason or the same reason. One null and not the other: FAIL.
 
 Exit status: 0 if every row passes, 1 if any row fails, 2 on unusable input.

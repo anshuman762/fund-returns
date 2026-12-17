@@ -385,7 +385,7 @@ def sip_case(
         ),
         "sensitivity": {
             "note": "Not an expected value. XIRR if each cash flow were dated on its scheduled day instead of the "
-            "NAV date it buys at (the other reading of section 4; see the open question in expert/calc.py).",
+            "NAV date it buys at (the reading METRICS.md 1.2.1 section 4 step 3 did not adopt).",
             "xirr_cash_flows_on_scheduled_days": s(alt),
         },
     }
