@@ -26,12 +26,14 @@ services:
       - key: SENTRY_DSN
         sync: false
 
-# One-off history backfill (run once, by hand, after db/ migrations are applied).
-# This is not a scheduled service. Run it as a one-off Job against the cron service above (Render
-# dashboard > fund-returns-daily-ingest > Jobs, or the Render API/CLI), so it uses the same build and
-# environment variables. Replace <yesterday> with yesterday's date as YYYY-MM-DD:
+# One-off history backfill (run once, after db/ migrations are applied).
+# This is not a Render service or a Render job. It runs from the GitHub Actions workflow
+# "Backfill NAV history" (.github/workflows/backfill.yml), which needs the owner's approval through the
+# `production` environment. How to start, resume and check it: docs/runbooks/backfill.md.
+#
+# The command the workflow runs, kept here for reference (end defaults to yesterday in IST):
 #
 #   python -m pipeline.backfill --start 2006-04-01 --end <yesterday> --window-days 30 --sleep 3
 #
-# It is safe to re-run: rows are upserted on (scheme_code, nav_date). If it stops partway, re-run it
-# with --start set to the first window that did not finish (see raw.ingest_runs).
+# It is safe to re-run: rows are upserted on (scheme_code, nav_date), and windows already covered by a
+# successful 'history' run in raw.ingest_runs are skipped. If it stops partway, re-run it with the same inputs.
