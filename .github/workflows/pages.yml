@@ -1,0 +1,42 @@
+name: Publish site
+
+# Publishes the static site in web/ to GitHub Pages.
+# Runs when web/ changes on main, and by hand. web/fixtures/ (sample data for local viewing) is NOT published.
+# The owner must set Settings > Pages > Source = "GitHub Actions" once; this workflow cannot do that.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Copy web/ without fixtures
+        run: |
+          mkdir -p _site
+          rsync -a --exclude 'fixtures/' web/ _site/
+          test ! -e _site/fixtures
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
