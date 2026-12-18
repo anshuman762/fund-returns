@@ -50,7 +50,7 @@
           : checked.length + ' of ' + withVal.length + ' return figures checked by the independent calculator']));
     } else chips.appendChild(el('span', { class: 'chip', text: 'No independent check stored for this fund yet' }));
     chips.appendChild(el('span', { class: 'chip warn', text: 'AMFI comparison ' + (status.amfiComparison || 'pending') }));
-    chips.appendChild(el('span', { class: 'chip', text: 'Rulebook ' + f.metricsVersion + ' \u00B7 computed ' + FR.date(f.computedAt) }));
+    chips.appendChild(el('span', { class: 'chip', text: 'Rulebook ' + f.metricsVersion + (f.computedAt ? ' \u00B7 computed ' + FR.date(f.computedAt) : '') }));
     parts.push(chips);
 
     // returns table
@@ -82,17 +82,19 @@
 
     // sip table
     var years = Object.keys(f.sip).sort(function (a, b) { return a - b; });
-    var any = f.sip[years[0]];
-    var head = el('tr', null, [el('th', { scope: 'col', text: 'Monthly ' + FR.inr(any.monthlyAmount) + ' for' }),
+    var anyY = years.filter(function (y) { return f.sip[y].monthlyAmount != null; })[0];
+    var amt = anyY ? FR.inr(f.sip[anyY].monthlyAmount) : null;
+    var head = el('tr', null, [el('th', { scope: 'col', text: (amt ? 'Monthly ' + amt : 'Monthly instalment') + ' for' }),
       th('Instalments', 'instalments'), th('Invested', 'invested'), th('Worth now', 'worth'), th('Gain', 'gain'), th('XIRR', 'xirr')]);
     var body = years.map(function (y) {
       var s = f.sip[y];
-      return el('tr', null, [el('th', { scope: 'row', text: y + (y === '1' ? ' year' : ' years') }), el('td', { text: String(s.n) }), el('td', { text: FR.inr(s.invested) }),
-        el('td', { text: FR.inr(s.finalValue) }), el('td', { class: FR.isNeg(s.gain) ? 'neg' : '', text: FR.inr(s.gain) }),
+      var dash = function (v, f2) { return el('td', { 'aria-label': v == null ? 'not available' : null, text: v == null ? '\u2014' : f2(v) }); };
+      return el('tr', null, [el('th', { scope: 'row', text: y + (y === '1' ? ' year' : ' years') }), dash(s.n, String), dash(s.invested, FR.inr),
+        dash(s.finalValue, FR.inr), s.gain == null ? dash(null) : el('td', { class: FR.isNeg(s.gain) ? 'neg' : '', text: FR.inr(s.gain) }),
         pctCell(s.xirr, s.reason, 'r1x')]);
     });
     parts.push(el('section', { class: 'sect' }, [
-      el('header', null, [el('h2', { text: 'If you had run a SIP' }), el('span', { class: 'note', text: FR.inr(any.monthlyAmount) + ' on the 1st of each month, bought at the first NAV on or after it. As of ' + asOf + '.' })]),
+      el('header', null, [el('h2', { text: 'If you had run a SIP' }), el('span', { class: 'note', text: (amt || 'A fixed amount') + ' on the 1st of each month, bought at the first NAV on or after it. As of ' + asOf + '.' })]),
       el('div', { class: 'scroll' }, [el('table', { class: 't' }, [el('caption', { class: 'sr-only', text: 'SIP results as of ' + asOf }), el('thead', null, [head]), el('tbody', null, body)])])]));
 
     parts.push(el('section', { class: 'three' }, [
@@ -104,8 +106,23 @@
   }
 
   /* ---------- growth chart ---------- */
+  // Month-end NAV line cut into 1Y / 3Y / 5Y / Max by calendar date (ISO strings compare correctly); nothing is calculated.
+  function navRanges(line) {
+    var out = {};
+    if (!line.length) return out;
+    var end = line[line.length - 1][0];
+    [['1Y', 1], ['3Y', 3], ['5Y', 5]].forEach(function (r) {
+      var from = (Number(end.slice(0, 4)) - r[1]) + end.slice(4);
+      var pts = line.filter(function (p) { return p[0] >= from; });
+      if (pts.length >= 2 && line[0][0] <= from) out[r[0]] = pts;
+    });
+    out.Max = line;
+    return out;
+  }
   function growthCard(f) {
-    var keys = Object.keys(f.growth100), cur = keys.indexOf('5Y') >= 0 ? '5Y' : keys[keys.length - 1];
+    var ranges = f.growth100 || navRanges(f.navLine || []), money = f.growth100 ? FR.rs2 : FR.nav;
+    var what = f.growth100 ? 'Growth of 100 rupees' : 'Month-end NAV';
+    var keys = Object.keys(ranges), cur = keys.indexOf('5Y') >= 0 ? '5Y' : keys[keys.length - 1];
     var title = el('h2'), endv = el('div', { class: 'endv' }), svgBox = el('div'), axis = el('div', { class: 'axis' });
     var seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Chart period' });
     keys.forEach(function (k) {
@@ -113,16 +130,16 @@
     });
     function draw() {
       Array.prototype.forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-k') === cur)); });
-      var pts = f.growth100[cur], first = pts[0], last = pts[pts.length - 1];
-      title.textContent = '\u20B9100 invested on ' + first[0];
+      var pts = ranges[cur], first = pts[0], last = pts[pts.length - 1];
+      title.textContent = f.growth100 ? '\u20B9100 invested on ' + first[0] : 'NAV at each month end, from ' + FR.date(first[0]);
       endv.innerHTML = '';
-      endv.appendChild(el('b', { text: FR.rs2(last[1]) }));
+      endv.appendChild(el('b', { text: money(last[1]) }));
       endv.appendChild(el('span', { class: 'note', text: 'on ' + last[0] + ', month-end NAVs' }));
       var d0 = FR.dayNum(first[0]), d1 = FR.dayNum(last[0]), vs = pts.map(function (p) { return Number(p[1]); });
       var lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
       var X = function (iso) { return 8 + (d1 === d0 ? 0 : (FR.dayNum(iso) - d0) / (d1 - d0)) * 624; };
       var Y = function (v) { return 212 - (hi === lo ? 0.5 : (Number(v) - lo) / (hi - lo)) * 204; };
-      var svg = FR.svg('svg', { viewBox: '0 0 640 220', role: 'img', 'aria-label': 'Growth of 100 rupees, month by month, from ' + first[0] + ' to ' + last[0] + ', ending at ' + FR.rs2(last[1]) });
+      var svg = FR.svg('svg', { viewBox: '0 0 640 220', role: 'img', 'aria-label': what + ', month by month, from ' + first[0] + ' to ' + last[0] + ', ending at ' + money(last[1]) });
       svg.setAttribute('style', 'width:100%;height:auto');
       svg.appendChild(FR.svg('line', { x1: 8, y1: 212, x2: 632, y2: 212, stroke: '#E2E6EB' }));
       svg.appendChild(FR.svg('line', { x1: 8, y1: 110, x2: 632, y2: 110, stroke: '#EEF1F5' }));

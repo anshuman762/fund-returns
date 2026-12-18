@@ -32,8 +32,8 @@
 
   function boot() {
     $('main').removeAttribute('aria-busy');
-    var legal = 'Not investment advice. Past returns do not predict future returns. NAV data: AMFI. Figures computed ' +
-      FR.date(st.status.computedAt) + ' with rulebook ' + st.status.metricsVersion + '.';
+    var legal = 'Not investment advice. Past returns do not predict future returns. NAV data: AMFI. Figures as of ' +
+      (st.status.asOf ? FR.date(st.status.asOf) : 'the latest run') + ' with rulebook ' + st.status.metricsVersion + '.';
     $('legal').textContent = legal;
     // fund pills
     var fp = $('fundPills');
@@ -44,7 +44,7 @@
     });
     st.mi = defaultMetric(st.fund);
     st.sy = defaultYear(st.fund);
-    st.amount = Number(st.fund.sip[st.sy].monthlyAmount);
+    st.amount = Number((st.fund.sip[st.sy] && st.fund.sip[st.sy].monthlyAmount) || 10000);
     $('amt').value = st.amount;
     $('amt').addEventListener('input', function (e) { st.amount = Number(e.target.value); renderSipNumbers(); });
     $('replay').addEventListener('click', function () { play(true); });
@@ -59,7 +59,7 @@
     r.forEach(function (x, i) { if (x.value != null && x.working && x.working.asked !== x.working.startDate && pick === null) pick = i; });
     return pick !== null ? pick : r.length - 1;
   }
-  function defaultYear(f) { var ys = Object.keys(f.sip).sort(function (a, b) { return a - b; }); return ys[ys.length - 1]; }
+  function defaultYear(f) { var ys = Object.keys(f.sip).sort(function (a, b) { return a - b; }); var ok = ys.filter(function (y) { return f.sip[y].instalments.length; }); return (ok.length ? ok : ys).pop(); }
 
   function pickFund(code) {
     var go = function () {
@@ -123,7 +123,7 @@
     var isCagr = r.kind === 'cagr', stepped = w.asked !== w.startDate;
     // 1
     var days = el('div', { class: 'cal', role: 'list', 'aria-label': 'Calendar around the start date' });
-    w.calendar.forEach(function (d) {
+    (w.calendar || []).forEach(function (d) {
       var isUsed = d.date === w.startDate, isAsked = d.date === w.asked;
       var cls = 'day' + (isUsed ? ' used' : '') + (isAsked && !isUsed ? ' asked' : '');
       var tag = isUsed && isAsked ? 'start' : isUsed ? 'used' : isAsked ? 'asked' : '';
@@ -136,7 +136,7 @@
       ? 'Asked for ' + FR.dateLong(w.asked) + ': no NAV that day, so the rulebook (\u00A70.3) steps back to the last NAV on or before it' +
         (rules.maxStepBackDays != null ? ', at most ' + rules.maxStepBackDays + ' days' : '') + ': ' + FR.dateLong(w.startDate) + ', ' + FR.nav(w.startNav) + '.'
       : 'Asked for ' + FR.dateLong(w.asked) + ': a NAV exists that day, ' + FR.nav(w.startNav) + ', so it is used as is.';
-    stepEls.push(step('1 \u00B7 FIND THE START NAV', [days, el('p', { style: 'font-size:14px;color:var(--ink2)', text: startText })]));
+    stepEls.push(step('1 \u00B7 FIND THE START NAV', [(w.calendar ? days : null), el('p', { style: 'font-size:14px;color:var(--ink2)', text: startText })]));
     // 2
     stepEls.push(step('2 \u00B7 GROWTH BETWEEN THE TWO NAVS', [
       el('p', { class: 'eq' }, [FR.nav(w.endNav) + ' \u00F7 ' + FR.nav(w.startNav) + ' = ', el('b', { text: '\u00D7 ' + FR.ratio(w.ratio) })]),
@@ -201,6 +201,14 @@
   function renderSipNumbers() {
     var f = st.fund, s = sipOf(), basis = s.monthlyAmount, A = st.amount;
     $('amtText').textContent = FR.inr(String(A));
+    if (!s.instalments.length) { // no instalment line-up stored: say why, show dashes, never zeros
+      $('chart').innerHTML = '';
+      var nb = $('stats'); nb.innerHTML = '';
+      nb.appendChild(el('div', { class: 'nullbox' }, [el('b', { text: '\u2014 Not available. ' }), FR.reasonText(s.reason),
+        el('div', { class: 'note', style: 'margin-top:6px', text: 'As of ' + FR.date(f.asOf) + '.' })]));
+      $('sipInsight').textContent = '';
+      return;
+    }
     // chart
     var svg = $('chart'); svg.innerHTML = '';
     var ser = f.series, d0 = FR.dayNum(ser[0][0]), d1 = FR.dayNum(ser[ser.length - 1][0]);
@@ -247,9 +255,17 @@
   /* ---------- last night's run ---------- */
   function renderRun() {
     var s = st.status;
-    $('runTitle').textContent = 'Last night\u2019s run, ' + FR.date(s.runDate) + ', ' + s.runTime;
-    $('heldTitle').textContent = 'Held for review: ' + (s.heldExamples || []).length + ' examples from last night\u2019s file';
+    $('runTitle').textContent = s.runDate ? 'Last night\u2019s run, ' + FR.date(s.runDate) + ', ' + s.runTime : 'Last night\u2019s run: no successful run is stored yet';
     var box = $('held'); box.innerHTML = '';
+    var qr = Object.keys(s.quarantine || {}).sort();
+    if (!(s.heldExamples || []).length) {
+      $('heldTitle').textContent = qr.length ? 'Rows held for review, by reason' : 'Held for review: nothing stored';
+      qr.forEach(function (k) {
+        var q = s.quarantine[k];
+        box.appendChild(el('div', { class: 'acc' }, [el('div', { style: 'display:flex;justify-content:space-between;padding:10px 0' }, [
+          el('span', { style: 'font-weight:600', text: k }), el('span', { class: 'what', text: FR.int(q.open) + ' open, ' + FR.int(q.resolved) + ' resolved' })])]));
+      });
+    } else $('heldTitle').textContent = 'Held for review: ' + s.heldExamples.length + ' examples from last night\u2019s file';
     (s.heldExamples || []).forEach(function (h, i) {
       var pid = 'held' + i, open = i === st.open;
       var btn = el('button', { type: 'button', 'aria-expanded': String(open), 'aria-controls': pid }, [
@@ -266,7 +282,9 @@
     });
   }
   function drawBars(p) {
-    var r = st.status.run, read = Number(r.read);
+    var r = st.status.run;
+    if (!r) { $('bars').innerHTML = ''; $('bars').appendChild(el('p', { class: 'note', text: '\u2014 No successful nightly file run is stored yet.' })); return; }
+    var read = Number(r.read);
     var rows = [['New NAVs loaded', 'loaded', '#1B3A5C'], ['Unchanged, already stored', 'unchanged', '#8A9AAE'],
       ['Corrected by AMFI', 'corrected', '#1E7A4C'], ['Held for review', 'held', '#D97706']];
     var box = $('bars');

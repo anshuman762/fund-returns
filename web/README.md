@@ -19,14 +19,20 @@ Rebuild the fixture: `python3 -I web/fixtures/build_fixtures.py <mock-data dir> 
 `SUPABASE_URL` and `SUPABASE_ANON_KEY` (publishable) are public values. Never put a service-role key, DATABASE_URL or
 password here. The `calc` schema must be exposed to the API and `calc.site_export` needs a SELECT-only policy for `anon`.
 
-## Payload shape (schema 1; the contract data-agent should produce)
+## Payload shape
 
-- `status`: `runDate`, `runTime`, `computedAt`, `metricsVersion`, `amfiComparison` ("pending"), `rules {tolerance, maxStepBackDays}`,
-  `run {read, loaded, unchanged, corrected, held}`, `heldExamples [{name, code, what, why}]`, `featured [codes]`.
-- `index`: `funds [{code, name, amc, category}]`.
-- `fund:<code>`: `code, name, amc, category, plan, nav, navDate, asOf, metricsVersion, computedAt, inactive`,
-  `returns [{metric, kind: abs|cagr, label, value (fraction string or null), reason, check {value, relDiff} | null,
-  working {asked, startDate, startNav, endDate, endNav, days, ratio, calendar [{date, nav|null, role}]}}]`,
-  `sip {"1"|"3"|"5": {n, monthlyAmount, invested, finalValue, gain, units, xirr|null, reason, instalments [{date, nav, units}]}}`,
-  `series [[date, nav]]` (downsampled), `growth100 {"1Y"|"3Y"|"5Y"|"Max": [[date, "value"]]}`.
-Values are fractions (0.125 = 12.50%) as decimal strings, as stored in `calc.metric_latest`.
+The site reads what `pipeline/export_site.py` writes ("v": 1; see that file's docstring for the full shape). `assets/lib.js`
+(`adapt`) maps those rows to the shapes the pages use, and does no arithmetic. The local sample fixture
+(`fixtures/site_export.json`, "schema": 1) is already in the page shapes and passes through unchanged.
+
+- `status`: `metrics_version`, `totals {..., metrics_as_of}`, `runs {job: [newest first]}`, `quarantine_items {reason: {open, resolved}}`.
+  The page uses the newest successful `daily` run for the "last night" panel and quarantine counts for "held for review".
+- `index`: `columns`, `amcs`, `categories [[name, class]]`, `rows` (code, name, amc index, category index, plan, option, nav, as_of, headlines).
+- `fund:<code>`: `identity`, `nav {date, value}`, `as_of`, `metrics {name: {value, reason, total_invested?, final_value?, gain?}}`,
+  `working {point metric: {start_requested, start_date, start_nav, end_date, end_nav, days, ratio}}`,
+  `sip {"1"|"3"|"5": {count, amount_each, units_total, instalments [[scheduled, nav_date, nav, units]]} | null}`,
+  `nav_line [[month-end date, nav]]`, `previous_month_end`.
+Values are fractions (0.125 = 12.50%) as decimal strings.
+
+Not in the stored payload, so not shown: the independent expert check per metric, the calendar around the start date,
+the tolerance and step-back rule values, the AMFI comparison result, a computed-at date, held-row examples, a featured list.

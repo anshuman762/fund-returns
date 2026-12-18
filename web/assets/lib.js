@@ -176,6 +176,55 @@
     return e;
   };
 
+
+  /* ---------- adapter: the stored payloads (pipeline/export_site.py, "v": 1) -> the shapes the pages read ---------- */
+  // Words only. The stored payload carries metric names, not labels.
+  FR.LABEL = { abs_1w: '1 week', abs_1m: '1 month', abs_3m: '3 months', abs_6m: '6 months', cagr_1y: '1 year', cagr_3y: '3 years', cagr_5y: '5 years' };
+  function adaptStatus(p) {
+    var runs = p.runs || {}, daily = (runs.daily || []).filter(function (r) { return r.status === 'success'; })[0] || null;
+    var t = p.totals || {};
+    return {
+      metricsVersion: p.metrics_version, asOf: t.metrics_as_of || null, totals: t,
+      runDate: daily && daily.finished_at ? daily.finished_at.slice(0, 10) : null,
+      runTime: daily && daily.finished_at ? daily.finished_at.slice(11, 16) + ' IST' : null,
+      run: daily ? { read: daily.read, loaded: daily.loaded, unchanged: daily.unchanged, corrected: daily.corrected, held: daily.held } : null,
+      quarantine: p.quarantine_items || {}, heldExamples: [], featured: [], rules: {}, amfiComparison: null
+    };
+  }
+  function adaptIndex(p) {
+    var c = p.columns || [], ix = function (n) { return c.indexOf(n); };
+    return { asOf: null, funds: (p.rows || []).map(function (r) {
+      var cat = (p.categories || [])[r[ix('category')]];
+      return { code: r[ix('code')], name: r[ix('name')], amc: (p.amcs || [])[r[ix('amc')]] || null, category: cat ? cat[0] : null, plan: r[ix('plan')], option: r[ix('option')] };
+    }) };
+  }
+  function adaptFund(p) {
+    var id = p.identity, m = p.metrics || {}, w = p.working || {}, ret = [], sip = {};
+    Object.keys(FR.LABEL).forEach(function (k) {
+      if (!m[k]) return;
+      var x = w[k];
+      ret.push({ metric: k, kind: k.indexOf('cagr') === 0 ? 'cagr' : 'abs', label: FR.LABEL[k], value: m[k].value, reason: m[k].reason, check: null,
+        working: x && x.start_date ? { asked: x.start_requested, startDate: x.start_date, startNav: x.start_nav, endDate: x.end_date, endNav: x.end_nav, days: x.days, ratio: x.ratio, calendar: null } : null });
+    });
+    [1, 3, 5].forEach(function (y) {
+      var e = m['sip_xirr_' + y + 'y']; if (!e) return;
+      var l = (p.sip || {})[String(y)];
+      sip[String(y)] = { n: l ? l.count : null, monthlyAmount: l ? l.amount_each : null, invested: e.total_invested == null ? null : e.total_invested,
+        finalValue: e.final_value == null ? null : e.final_value, gain: e.gain == null ? null : e.gain, units: l ? l.units_total : null,
+        xirr: e.value, reason: e.reason,
+        instalments: l ? l.instalments.map(function (a) { return { scheduled: a[0], date: a[1], nav: a[2], units: a[3] }; }) : [] };
+    });
+    return { code: id.code, name: id.name, amc: id.amc, category: id.category, plan: id.plan + ' \u00B7 ' + id.option, nav: p.nav.value, navDate: p.nav.date,
+      asOf: p.as_of, metricsVersion: p.metrics_version, computedAt: null, inactive: false, returns: ret, sip: sip, series: p.nav_line || [], growth100: null, navLine: p.nav_line || [] };
+  }
+  FR.adapt = function (key, p) { return adapt(key, p); };
+  function adapt(key, p) {
+    if (!p || p.v == null) return p; // the local sample fixture (schema 1) already has the page shapes
+    if (key === 'status') return adaptStatus(p);
+    if (key === 'index') return adaptIndex(p);
+    return adaptFund(p);
+  }
+
   /* ---------- data ---------- */
   var cfg = window.FR_CONFIG || {};
   var isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
@@ -198,14 +247,14 @@
     var p;
     if (!need.length) p = Promise.resolve();
     else if (FR.mode === 'sample') {
-      p = fixture().then(function (rows) { rows.forEach(function (r) { if (need.indexOf(r.key) >= 0) cache[r.key] = r.payload; }); });
+      p = fixture().then(function (rows) { rows.forEach(function (r) { if (need.indexOf(r.key) >= 0) cache[r.key] = adapt(r.key, r.payload); }); });
     } else if (FR.mode === 'live') {
       var list = need.map(function (k) { return '"' + k.replace(/"/g, '') + '"'; }).join(',');
       var url = cfg.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/site_export?select=key,payload&key=in.(' + encodeURIComponent(list) + ')';
       p = fetch(url, { headers: { apikey: cfg.SUPABASE_ANON_KEY, Accept: 'application/json', 'Accept-Profile': 'calc' } }).then(function (r) {
         if (!r.ok) throw new Error('The data service answered HTTP ' + r.status + '.');
         return r.json();
-      }).then(function (rows) { rows.forEach(function (r) { cache[r.key] = r.payload; }); });
+      }).then(function (rows) { rows.forEach(function (r) { cache[r.key] = adapt(r.key, r.payload); }); });
     } else {
       p = Promise.reject(new Error('The data source is not configured yet (web/config.js still has placeholders).'));
     }
