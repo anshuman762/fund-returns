@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fund-returns: every return proved twice</title>
+<meta name="description" content="Indian mutual fund returns, SIP results and the checks behind them, computed from the NAVs AMFI publishes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div id="hdr"></div>
+<main id="main" class="wrap page" aria-busy="true">
+
+  <section class="hero">
+    <h1>Don't take our word for it. Click a number and watch it get proved.</h1>
+    <p>Every return here is calculated twice, by two programs written separately, from the NAVs AMFI publishes. Pick a fund and a period.</p>
+  </section>
+
+  <section id="prove" class="prove" aria-label="Prove a number">
+    <div class="pick">
+      <div class="pills" role="group" aria-label="Fund" id="fundPills"></div>
+      <div class="tiles" role="group" aria-label="Period" id="tiles"></div>
+      <p class="note" id="fundNote"></p>
+      <p class="help" id="metricHelp"></p>
+    </div>
+    <article class="panel" id="panel" aria-labelledby="panelTitle">
+      <div class="panel-h">
+        <h2 id="panelTitle">Loading</h2>
+        <button type="button" class="ghost" id="replay">Replay the proof</button>
+      </div>
+      <div id="steps"></div>
+      <div id="live" class="sr-only" role="status" aria-live="polite"></div>
+    </article>
+  </section>
+
+  <section id="sip" class="sec-col" aria-label="SIP playground">
+    <div class="sec-col" style="gap:6px;max-width:820px">
+      <h2 class="sec">SIP playground</h2>
+      <p class="lead" id="sipIntro"></p>
+    </div>
+    <div class="controls">
+      <div class="ypills" role="group" aria-label="SIP length" id="years"></div>
+      <label for="amt" class="amt">
+        <span style="white-space:nowrap">Monthly amount</span>
+        <input id="amt" type="range" min="1000" max="50000" step="1000" value="10000">
+        <b id="amtText"></b>
+      </label>
+    </div>
+    <div class="card">
+      <svg id="chart" viewBox="0 0 760 240" role="img" aria-label="NAV chart"></svg>
+      <div class="axis"><span id="chFrom"></span><span>Shaded: the SIP period</span><span id="chTo"></span></div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <p class="lead" id="sipInsight" style="font-size:14px"></p>
+  </section>
+
+  <section id="run" class="sec-col" aria-label="Last night's run">
+    <div class="run-h">
+      <div class="sec-col" style="gap:6px;max-width:760px">
+        <h2 class="sec" id="runTitle">Last night's run</h2>
+        <p class="lead">Every row of AMFI's NAV file is checked before it can touch a return. Nothing suspicious is loaded or deleted quietly.</p>
+        <p class="note" id="runMeta"></p>
+      </div>
+      <button type="button" class="ghost" id="replayRun">Replay the run</button>
+    </div>
+    <div class="bars" id="bars"></div>
+    <div class="held">
+      <h3 id="heldTitle">Held for review: examples from last night's file</h3>
+      <div id="held"></div>
+    </div>
+  </section>
+
+  <footer class="legal" id="legal">Not investment advice. Past returns do not predict future returns. NAV data: AMFI.</footer>
+</main>
+<script src="config.js"></script>
+<script src="assets/lib.js"></script>
+<script src="assets/home.js"></script>
+</body>
+</html>
