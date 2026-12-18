@@ -6,9 +6,13 @@ Every figure is produced by this code from the mock NAV file and the mock engine
 The result has the shape of the production table calc.site_export(key, payload): a list of {"key", "payload"}.
 It is sample data for local development only and is never deployed.
 """
-import csv, json, sys, datetime as dt
+
+import csv
+import datetime as dt
+import json
+import sys
 from collections import defaultdict
-from decimal import Decimal, getcontext, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, getcontext
 
 getcontext().prec = 28
 root = sys.argv[1].rstrip("/")
@@ -77,18 +81,30 @@ def fund_payload(f):
             day = d2(asked) + dt.timedelta(days=i - ai)
             assert f"{day.day:02d} " + day.strftime("%b") == c["day"], (c, day)
             iso = day.isoformat()
-            cal.append({"date": iso, "nav": nav_txt(series[iso]) if iso in series else None,
-                        "role": c["role"]})
+            cal.append({"date": iso, "nav": nav_txt(series[iso]) if iso in series else None, "role": c["role"]})
         kind = p["kind"]
         chk = (ratio - 1) if kind == "abs" else ratio ** (Decimal(365) / Decimal(int(p["days"].replace(",", "")))) - 1
         assert abs(chk - Decimal(row["value"])) < Decimal("1e-12"), (code, m, chk, row["value"])
-        ret.append({
-            "metric": m, "kind": kind, "label": p["label"], "value": val, "reason": row["reason"] or None,
-            "check": {"value": plain(Decimal(exp["expert"])), "relDiff": "%.1e" % exp["rel"]} if exp else None,
-            "working": {"asked": asked, "startDate": used, "startNav": nav_txt(sn), "endDate": end,
-                        "endNav": nav_txt(endnav), "days": int(p["days"].replace(",", "")), "ratio": plain(ratio),
-                        "calendar": cal},
-        })
+        ret.append(
+            {
+                "metric": m,
+                "kind": kind,
+                "label": p["label"],
+                "value": val,
+                "reason": row["reason"] or None,
+                "check": {"value": plain(Decimal(exp["expert"])), "relDiff": f"{exp['rel']:.1e}"} if exp else None,
+                "working": {
+                    "asked": asked,
+                    "startDate": used,
+                    "startNav": nav_txt(sn),
+                    "endDate": end,
+                    "endNav": nav_txt(endnav),
+                    "days": int(p["days"].replace(",", "")),
+                    "ratio": plain(ratio),
+                    "calendar": cal,
+                },
+            }
+        )
         # the display the prototype showed must equal ours
     sip = {}
     for y, n in (("1", 12), ("3", 36), ("5", 60)):
@@ -104,10 +120,17 @@ def fund_payload(f):
         fv = Decimal(row["final_value"]) if row["final_value"] else None
         if fv is not None:
             print(code, y, "units*endnav - final_value =", units * endnav - fv, file=sys.stderr)
-        sip[y] = {"n": n, "monthlyAmount": "10000", "invested": plain(Decimal(row["total_invested"])),
-                  "finalValue": plain(Decimal(row["final_value"])), "gain": plain(Decimal(row["gain"])),
-                  "units": plain(units, 6), "xirr": plain(Decimal(row["value"])) if row["value"] else None,
-                  "reason": row["reason"] or None, "instalments": inst}
+        sip[y] = {
+            "n": n,
+            "monthlyAmount": "10000",
+            "invested": plain(Decimal(row["total_invested"])),
+            "finalValue": plain(Decimal(row["final_value"])),
+            "gain": plain(Decimal(row["gain"])),
+            "units": plain(units, 6),
+            "xirr": plain(Decimal(row["value"])) if row["value"] else None,
+            "reason": row["reason"] or None,
+            "instalments": inst,
+        }
     # weekly NAV line for the SIP chart
     wk = {}
     for x in dates:
@@ -133,24 +156,55 @@ def fund_payload(f):
             pts.append(end)
         growth[lab] = [[x, plain(Decimal(100) * series[x] / series[pts[0]], 2)] for x in pts]
     return {
-        "schema": 1, "code": code, "name": dd["name"], "amc": dd["amc"], "category": dd["cat"],
-        "plan": "Direct · Growth", "nav": nav_txt(endnav), "navDate": end, "asOf": end,
-        "metricsVersion": "1.3.0", "computedAt": "2026-12-18", "inactive": False, "sample": True,
-        "returns": ret, "sip": sip, "series": [[x, nav_txt(series[x])] for x in wdates], "growth100": growth,
+        "schema": 1,
+        "code": code,
+        "name": dd["name"],
+        "amc": dd["amc"],
+        "category": dd["cat"],
+        "plan": "Direct · Growth",
+        "nav": nav_txt(endnav),
+        "navDate": end,
+        "asOf": end,
+        "metricsVersion": "1.3.0",
+        "computedAt": "2026-12-18",
+        "inactive": False,
+        "sample": True,
+        "returns": ret,
+        "sip": sip,
+        "series": [[x, nav_txt(series[x])] for x in wdates],
+        "growth100": growth,
     }
 
 
 funds = [fund_payload(f) for f in inter["funds"]]
 run = inter["run"]
 out = [
-    {"key": "status", "payload": {
-        "schema": 1, "sample": True, "runDate": "2026-12-17", "runTime": "23:00 IST", "computedAt": "2026-12-18",
-        "metricsVersion": "1.3.0", "amfiComparison": "pending",
-        "rules": {"tolerance": "1e-7", "maxStepBackDays": 7},
-        "run": {k: run[k] for k in ("read", "loaded", "unchanged", "corrected", "held")},
-        "heldExamples": inter["held"], "featured": [f["code"] for f in funds]}},
-    {"key": "index", "payload": {
-        "schema": 1, "sample": True, "asOf": "2026-12-17",
-        "funds": [{"code": f["code"], "name": f["name"], "amc": f["amc"], "category": f["category"]} for f in funds]}},
+    {
+        "key": "status",
+        "payload": {
+            "schema": 1,
+            "sample": True,
+            "runDate": "2026-12-17",
+            "runTime": "23:00 IST",
+            "computedAt": "2026-12-18",
+            "metricsVersion": "1.3.0",
+            "amfiComparison": "pending",
+            "rules": {"tolerance": "1e-7", "maxStepBackDays": 7},
+            "run": {k: run[k] for k in ("read", "loaded", "unchanged", "corrected", "held")},
+            "heldExamples": inter["held"],
+            "featured": [f["code"] for f in funds],
+        },
+    },
+    {
+        "key": "index",
+        "payload": {
+            "schema": 1,
+            "sample": True,
+            "asOf": "2026-12-17",
+            "funds": [
+                {"code": f["code"], "name": f["name"], "amc": f["amc"], "category": f["category"]} for f in funds
+            ],
+        },
+    },
 ] + [{"key": "fund:" + f["code"], "payload": f} for f in funds]
 json.dump(out, sys.stdout, ensure_ascii=False, indent=1)
