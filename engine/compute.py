@@ -18,7 +18,8 @@ The as-of date (METRICS.md §0.2): by default each scheme's ``as_of`` is its lat
 ``--as-of``, and a scheme with no NAV by then gets no rows. With ``--fixed-as-of`` every scheme is computed as of
 ``--as-of`` itself, the end NAV found by the lookup rule (§0.3), as for an AMFI comparison date (§7).
 
-The database is read in a read-only transaction, a chunk of schemes at a time; nothing is written to it.
+The database is read in a read-only transaction, a chunk of schemes at a time and only the history the metrics can
+use (see ``db_panels``); nothing is written to it.
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ OUTPUT_COLUMNS = [
     "gain",
     "inactive",
 ]
-DEFAULT_CHUNK = 1000
+DEFAULT_CHUNK = 500
 #: METRICS.md §0.6: the run date is the IST date of the pipeline run.
 IST = ZoneInfo("Asia/Kolkata")
 #: METRICS.md §0.6: inactive when the last NAV is more than this many calendar days before the run date (same 7 days
@@ -202,29 +203,74 @@ def chunks(items: Sequence[int], size: int) -> Iterator[Sequence[int]]:
         yield items[i : i + size]
 
 
-def db_panels(url: str, as_of: date, schemes: Sequence[int] | None, chunk: int) -> Iterator[NavPanel]:
+#: Days of NAV history the metrics can look back from a scheme's as-of date: the longest period is 5 years (1,826 or
+#: 1,827 days, METRICS.md §0.4, §2, §4) plus the 7 days of the lookup rule (§0.3); the rest is margin.
+LOOKBACK_DAYS = 1840
+
+#: One chunk of schemes, windowed. For each scheme code in ``%(codes)s``, ``base`` is its as-of date (the latest NAV
+#: on or before ``%(as_of)s``, or ``%(as_of)s`` itself when fixed). The window starts ``LOOKBACK_DAYS`` before
+#: ``base`` and also takes the one NAV just before it (the "anchor"), so a start date older than the window still gets
+#: the same answer: an older NAV is more than 7 days before any start the metrics ask for (``stale_start``), and a
+#: scheme with any earlier NAV is not "young" (``insufficient_history``). Day numbers (days since 1970-01-01) leave the
+#: database as integers, NAVs as NUMERIC text.
+_WINDOW_QUERY = """
+SELECT n.scheme_code, (n.nav_date - DATE '1970-01-01') AS day, n.nav
+FROM (
+    SELECT c.code AS scheme_code,
+           CASE WHEN %(fixed)s THEN %(as_of)s::date ELSE
+               (SELECT max(nav_date) FROM ts.nav WHERE scheme_code = c.code AND nav_date <= %(as_of)s::date)
+           END AS base
+    FROM unnest(%(codes)s::bigint[]) AS c(code)
+) b
+CROSS JOIN LATERAL (
+    SELECT COALESCE(
+        (SELECT max(nav_date) FROM ts.nav WHERE scheme_code = b.scheme_code AND nav_date < b.base - %(lookback)s),
+        b.base - %(lookback)s) AS lo
+) w
+JOIN ts.nav n ON n.scheme_code = b.scheme_code AND n.nav_date >= w.lo AND n.nav_date <= %(as_of)s::date
+WHERE b.base IS NOT NULL
+ORDER BY n.scheme_code, n.nav_date
+"""
+
+
+def db_panels(
+    url: str, as_of: date, schemes: Sequence[int] | None, chunk: int, fixed_as_of: bool = False
+) -> Iterator[NavPanel]:
     """NAVs from ts.nav up to ``as_of``, ``chunk`` schemes at a time, in one read-only transaction.
 
-    NAVs leave the database as NUMERIC text and are rounded once to float64 by :func:`read_navs`. Each scheme's rows
-    come back as one CSV text block (``string_agg``), so the client handles one row per scheme, not per NAV.
+    Memory is bounded two ways. Only the history the metrics can use is read: per scheme, :data:`LOOKBACK_DAYS` back
+    from its as-of date (METRICS.md §0.2) plus one anchor NAV before that (see ``_WINDOW_QUERY``), so every metric
+    value equals the one from the full history. And the rows stream through ``COPY`` as compact text (integer day
+    numbers, no per-row Python objects). NAVs leave the database as NUMERIC text and are rounded once to float64
+    (``float_precision="round_trip"``, as in :func:`read_navs`). With ``fixed_as_of`` the window is measured back from
+    ``as_of`` itself (METRICS.md §0.2).
     """
     import psycopg  # only needed when reading the database
 
-    query = (
-        "SELECT string_agg(scheme_code::text || ',' || nav_date::text || ',' || nav::text, E'\\n' ORDER BY nav_date) "
-        "FROM ts.nav WHERE scheme_code = ANY(%s) AND nav_date <= %s GROUP BY scheme_code ORDER BY scheme_code"
-    )
     with psycopg.connect(url, autocommit=False) as conn:
         conn.read_only = True
         with conn.cursor() as cur:
             if schemes is None:
                 cur.execute("SELECT scheme_code FROM ref.scheme ORDER BY scheme_code")
                 schemes = [r[0] for r in cur.fetchall()]
-            for part in chunks(list(schemes), chunk):
-                cur.execute(query, (list(part), as_of))
-                blocks = [r[0] for r in cur.fetchall()]
-                if blocks:
-                    yield NavPanel.from_frame(read_navs(io.StringIO("\n".join(blocks))))
+            for part in chunks(sorted(set(schemes)), chunk):
+                params = {"codes": list(part), "as_of": as_of, "fixed": fixed_as_of, "lookback": LOOKBACK_DAYS}
+                buf = io.BytesIO()
+                with cur.copy(f"COPY ({_WINDOW_QUERY}) TO STDOUT WITH (FORMAT csv)", params) as copy:
+                    for data in copy:
+                        buf.write(data)
+                if buf.tell():
+                    buf.seek(0)
+                    frame = pd.read_csv(
+                        buf,
+                        names=["scheme_code", "day", "nav"],
+                        dtype={"scheme_code": np.int64, "day": np.int64, "nav": np.float64},
+                        float_precision="round_trip",
+                    )
+                    del buf
+                    yield NavPanel.from_arrays(
+                        frame["scheme_code"].to_numpy(), frame["day"].to_numpy(), frame["nav"].to_numpy()
+                    )
         conn.rollback()
 
 
@@ -306,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         if not url:
             print("DATABASE_URL is not set (or pass --navs).", file=sys.stderr)
             return 2
-        panels = db_panels(url, args.as_of, args.schemes, args.chunk)
+        panels = db_panels(url, args.as_of, args.schemes, args.chunk, args.fixed_as_of)
 
     try:
         with Writer(args.out) as writer:
