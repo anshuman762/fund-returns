@@ -1,0 +1,46 @@
+name: AMFI probe
+
+# Diagnostic only. Manual run, one request, no database, no secrets.
+#
+# Question it answers: does AMFI's Fund Performance endpoint refuse GitHub's address as well as Render's?
+# It makes ONE POST to the same endpoint the nightly `pipeline.amfi_performance` job uses, through the pipeline's
+# own fetch code (same URL, headers and User-Agent), with attempts=1 (no retries). It prints only the HTTP status
+# and the response size. It does not change headers, rotate anything or try to get around a refusal.
+# Do not run it repeatedly. Runbook: docs/runbooks/amfi-performance.md.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install (the pipeline module imports psycopg; no connection is made)
+        run: python -m pip install "psycopg[binary]>=3.2"
+      - name: One request to the fund performance filters endpoint
+        run: |
+          python - <<'PY'
+          import json
+          from pipeline import amfi_performance as ap, fetch
+
+          body = json.dumps({}, separators=(",", ":")).encode("utf-8")
+          try:
+              data = fetch.fetch(ap.FILTERS_URL, data=body, headers=ap.REQUEST_HEADERS, attempts=1)
+              print(f"status=200 bytes={len(data)}")
+          except fetch.FetchError as e:
+              cause = e.__cause__
+              code = getattr(cause, "code", None)
+              if code is not None:
+                  print(f"status={code} bytes={len(cause.read() or b'')}")
+              else:
+                  print(f"status=none error={type(cause).__name__ if cause else 'FetchError'}")
+              raise SystemExit(1)
+          PY
