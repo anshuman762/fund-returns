@@ -577,7 +577,10 @@ def test_every_calc_table_has_row_level_security(db_url: str) -> None:
             """SELECT c.relname, c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                 WHERE n.nspname = 'calc' AND c.relkind IN ('r', 'p') ORDER BY 1"""
         ).fetchall()
-    assert rows == [(t, True) for t in sorted(CALC_TABLES)]
+    # Every table in schema calc has row level security on (no exceptions), and the set is exactly the four metric
+    # tables (db/005) plus calc.site_export (db/006): a new calc table must be added here on purpose.
+    assert [r[0] for r in rows] == sorted({*CALC_TABLES, "site_export"})
+    assert all(enabled for _, enabled in rows), rows
 
 
 def test_rls_check_in_db_005_fails_on_a_calc_table_without_rls(db_url: str) -> None:
