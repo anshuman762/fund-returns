@@ -9,11 +9,12 @@
 -- (a role that bypasses row level security). Readers connect as the roles anon or authenticated (Supabase's API roles).
 --
 -- Keys (one row each):
---   status         last runs of each job, totals, quarantine counts by reason
---   index          active Direct and Regular Growth schemes with their headline numbers
+--   status         last runs of each job, totals, quarantine counts by reason, up to 5 held-row examples
+--   index          active Direct and Regular Growth schemes with their headline numbers (page 1)
+--   index:<n>      pages 2 and up of the index, only when it does not fit in one page of 2 MB
 --   fund:<code>    one page of results per such scheme
 -- Payloads hold numbers as strings at full precision; rounding is done on the site. They hold no raw NAV file, no
--- error text, no quarantined row and nothing from raw, ref or ts that the site does not show.
+-- error text, no raw quarantined line (a few held rows appear as scheme, date, reason and a fixed sentence) and nothing from raw, ref or ts that the site does not show.
 
 
 CREATE SCHEMA IF NOT EXISTS calc;
@@ -35,7 +36,7 @@ CREATE TABLE IF NOT EXISTS calc.site_export (
     payload    jsonb       NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now(),   -- when the payload last changed (an unchanged payload is not rewritten)
     run_id     bigint      REFERENCES raw.ingest_runs (run_id),  -- the 'export' run that last wrote the payload
-    CONSTRAINT site_export_key_chk CHECK (key IN ('status', 'index') OR key ~ '^fund:[1-9][0-9]*$'),
+    CONSTRAINT site_export_key_chk CHECK (key IN ('status', 'index') OR key ~ '^(fund:[1-9][0-9]*|index:([2-9]|[1-9][0-9]+))$'),
     CONSTRAINT site_export_object_chk CHECK (jsonb_typeof(payload) = 'object'),
     -- A page is a few tens of kilobytes and the index is at most 2 MB; anything near this limit is a bug.
     CONSTRAINT site_export_size_chk CHECK (octet_length(payload::text) <= 4000000)

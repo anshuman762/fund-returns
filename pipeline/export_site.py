@@ -13,8 +13,13 @@ Rows written (key -> payload, all JSON objects; numbers are strings at full prec
   each instalment's scheduled date, NAV date, NAV and units), and the previous month-end's figures
   (calc.metric_history).
 - ``index``  the same schemes in a compact table (columns plus rows, AMC and category names listed once) with the
-  headline figures. At most 2 MB: the run fails if it is larger.
-- ``status``  the last runs of each nightly job, totals and quarantine counts by reason.
+  headline figures, ordered by scheme code, plus ``featured`` (5 scheme codes by a fixed rule) and ``pages``. When the
+  rows do not fit in about 1.5 MB, the rest go to ``index:2``, ``index:3`` ... (``page``, ``pages``, ``rows``). A page
+  over 2 MB fails the run.
+- ``status``  the last runs of each nightly job, totals and quarantine counts by reason, ``rules``, ``computed_at``,
+  ``amfi_comparison`` and up to 5 ``held_examples`` (fixed plain-words explanations).
+- ``fund:<code>`` also holds, per metric, ``check``: the independent expert calculator's value for the same NAVs and
+  as-of date and its relative difference to the engine's stored value. A fund over 1e-7 is not published.
 
 Where the numbers come from. Every figure is read from calc.metric_latest / calc.metric_history (computed by the engine
 and stored by pipeline.store_metrics) or from ts.nav as stored text. The dates, lookups and instalment schedules are the
@@ -60,21 +65,40 @@ from engine.metrics import (
     METRICS,
     SIP_AMOUNT,
     SIP_PERIODS,
+    STALE_DAYS,
     NavPanel,
     evaluate,
     sip_schedule,
     to_date,
     to_days,
 )
+from expert import calc as expert_calc
+from expert.signoff import TOLERANCE
 from pipeline import db
 from pipeline.load import error_text
+from pipeline.validate import (
+    R_BAD_DATE,
+    R_DAY_CHANGE,
+    R_DUPLICATE,
+    R_FIRST_NAV,
+    R_FUTURE,
+    R_MALFORMED,
+    R_NO_CODE,
+    R_NOT_A_NUMBER,
+    R_NOT_POSITIVE,
+    R_PRECISION,
+)
 
 log = logging.getLogger("pipeline.export_site")
 JOB = "export"
 IST = ZoneInfo("Asia/Kolkata")
 PAYLOAD_VERSION = 1
 DEFAULT_CHUNK = 250  # schemes whose NAVs are in memory at once, and rows per write batch
-INDEX_MAX_BYTES = 2_000_000
+INDEX_MAX_BYTES = 2_000_000  # the limit for ONE index page (the site's limit)
+INDEX_PAGE_BYTES = 1_400_000  # a page is closed before it passes this; stored text is ~6% longer
+FEATURED_COUNT = 5
+HELD_EXAMPLES = 5
+CTX = expert_calc.CTX
 PRECISION = 28  # significant digits of exact arithmetic (CLAUDE.md "Numbers and precision")
 NO_DATE = -(1 << 61)  # engine sentinel for "no date" is -(1 << 62); anything below this is missing
 #: Jobs shown on the status row, and how many recent runs of each.
@@ -88,6 +112,26 @@ POINT_METRICS = (*ABSOLUTE_PERIODS, *CAGR_PERIODS)
 #: (CLAUDE.md: engine and expert agree to 1e-7).
 ABS_TOL = 1e-12
 REL_TOL = 1e-7
+
+
+#: Plain words for each quarantine reason code (validate.py). Fixed text: nothing here is written by a model or taken
+#: from the data. A code that is not listed gets ``HELD_DEFAULT``.
+HELD_EXPLANATIONS = {
+    R_NOT_A_NUMBER: "AMFI published no usable number for this scheme, so nothing was stored.",
+    R_NOT_POSITIVE: "The published NAV was zero or negative, which a NAV cannot be.",
+    R_FUTURE: "The NAV was dated in the future.",
+    R_DAY_CHANGE: "The NAV moved by more than the daily limit since the last stored NAV. It is held until the next "
+    "NAV confirms it or a person reviews it.",
+    R_FIRST_NAV: "The scheme's first NAV looked implausible, so it is held until it is reviewed.",
+    R_NO_CODE: "The line had no usable scheme code.",
+    R_BAD_DATE: "The line had a date that could not be read.",
+    R_PRECISION: "The NAV has more digits than the database stores, so it was not loaded.",
+    R_DUPLICATE: "AMFI listed the same scheme and date twice with different NAVs.",
+    R_MALFORMED: "The line did not have the expected layout.",
+}
+HELD_DEFAULT = "Held back for review."
+#: Where finished reconciliation results (AMFI's figures against ours) will be stored. Not created yet.
+RECONCILIATION_TABLE = "calc.reconciliation_result"
 
 
 class ExportError(RuntimeError):
@@ -269,6 +313,51 @@ def read_navs(conn: psycopg.Connection, codes: Sequence[int]) -> Navs:
     return Navs(panel, text)
 
 
+def read_computed_at(conn: psycopg.Connection) -> str | None:
+    """When the figures on the site were computed: the finish time (IST) of the metrics run that wrote the newest
+    calc.metric_latest rows. Taken from that run, not from this export, so re-running the export changes nothing."""
+    row = conn.execute(
+        """SELECT r.finished_at FROM raw.ingest_runs r
+            WHERE r.run_id = (SELECT max(run_id) FROM calc.metric_latest)"""
+    ).fetchone()
+    return ist(row[0]) if row else None
+
+
+def read_amfi_comparison(conn: psycopg.Connection) -> dict[str, str]:
+    """``pending`` until a stored reconciliation result exists (RECONCILIATION_TABLE, not created yet), then
+    ``available``. The note is empty: this module does not write words about a result it cannot read."""
+    found = conn.execute("SELECT to_regclass(%s)", (RECONCILIATION_TABLE,)).fetchone()
+    if found is not None and found[0] is not None:
+        has_rows = conn.execute(f"SELECT EXISTS (SELECT 1 FROM {RECONCILIATION_TABLE})").fetchone()  # noqa: S608
+        if has_rows is not None and has_rows[0]:
+            return {"state": "available", "note": ""}
+    return {"state": "pending", "note": ""}
+
+
+def read_held_examples(conn: psycopg.Connection) -> list[dict[str, object]]:
+    """Up to 5 of the rows the newest successful daily run held back (raw.quarantine), newest first: scheme code and
+    name, NAV date, reason code and a fixed plain-words explanation. No NAV text, raw line or detail is published.
+    Rows skipped as non-numeric are not held, so they are not shown."""
+    rows = conn.execute(
+        """SELECT q.scheme_code, s.scheme_name, q.nav_date, q.reason
+             FROM raw.quarantine q LEFT JOIN ref.scheme s ON s.scheme_code = q.scheme_code
+            WHERE q.run_id = (SELECT max(run_id) FROM raw.ingest_runs WHERE job = 'daily' AND status = 'success')
+              AND q.resolution IS DISTINCT FROM 'skipped_non_numeric'
+            ORDER BY q.created_at DESC, q.id DESC LIMIT %s""",
+        (HELD_EXAMPLES,),
+    ).fetchall()
+    return [
+        {
+            "scheme_code": r[0],
+            "scheme_name": clean_name(r[1]),
+            "nav_date": r[2].isoformat() if r[2] else None,
+            "reason": r[3],
+            "explanation": HELD_EXPLANATIONS.get(r[3], HELD_DEFAULT),
+        }
+        for r in rows
+    ]
+
+
 def read_status(conn: psycopg.Connection, current_run: int, active_funds: int) -> dict[str, object]:
     runs: dict[str, list[dict[str, object]]] = {job: [] for job in STATUS_JOBS}
     rows = conn.execute(
@@ -312,6 +401,10 @@ def read_status(conn: psycopg.Connection, current_run: int, active_funds: int) -
     return {
         "v": PAYLOAD_VERSION,
         "metrics_version": one[6],
+        "computed_at": read_computed_at(conn),
+        "rules": {"tolerance": f"{TOLERANCE:.0e}", "maxStepBackDays": STALE_DAYS},
+        "amfi_comparison": read_amfi_comparison(conn),
+        "held_examples": read_held_examples(conn),
         "totals": {
             "nav_rows": str(one[0]),
             "schemes": str(one[1]),
@@ -453,6 +546,38 @@ def sip_lineup(
     }
 
 
+def expert_series(nv: Navs, p: int) -> list[tuple[date, Decimal]]:
+    """The scheme's NAVs, exactly the rows the engine was given, as (date, Decimal) for the expert calculator."""
+    panel = nv.panel
+    lo, hi = int(panel.first[p]), int(panel.stop[p])
+    days = panel.days[lo:hi].astype("datetime64[D]").astype(object)
+    return [(d, Decimal(str(t))) for d, t in zip(days, nv.text[lo:hi], strict=True)]
+
+
+def expert_check(name: str, series: list[tuple[date, Decimal]], as_of: date, stored: Metric) -> dict[str, object]:
+    """The independent expert's value for the same NAVs and as-of date, and its relative difference to the engine's
+    stored value (METRICS.md 0.5: |engine - expert| / |expert|; an expert value of exactly 0 passes only an engine 0;
+    both null must give the same reason). Raises FundCheckError when it is not within the tolerance."""
+    result = expert_calc.compute(series, name, as_of)
+    if result.value is None or stored.value is None:
+        if result.value is None and stored.value is None and result.reason == stored.reason:
+            return {"value": None, "rel_diff": None}
+        raise FundCheckError(
+            f"{name}: expert gives {result.value or result.reason}, engine {stored.value or stored.reason}"
+        )
+    engine, expert = Decimal(stored.value), result.value
+    with localcontext(CTX):
+        if expert == 0:
+            if engine != 0:
+                raise FundCheckError(f"{name}: expert value is 0, engine {stored.value}")
+            rel = Decimal(0)
+        else:
+            rel = abs(engine - expert) / abs(expert)
+    if rel > TOLERANCE:
+        raise FundCheckError(f"{name}: engine {stored.value}, expert {expert}, relative difference {rel:.3e}")
+    return {"value": dec_text(expert), "rel_diff": "0" if rel == 0 else f"{rel:.3e}"}
+
+
 def build_fund(
     scheme: Scheme,
     metrics: dict[str, Metric],
@@ -477,6 +602,8 @@ def build_fund(
 
     working: dict[str, object] = {}
     sip: dict[str, object] = {}
+    series = expert_series(nv, p)
+    checks = {name: expert_check(name, series, as_of_d, metrics[name]) for name in METRICS}
     for name in METRICS:
         res, where = evals[name]
         k = where[scheme.code]
@@ -510,7 +637,7 @@ def build_fund(
         },
         "nav": {"date": as_of_d.isoformat(), "value": plain(str(nv.text[latest]))},
         "as_of": as_of_d.isoformat(),
-        "metrics": {name: metric_entry(metrics[name]) for name in METRICS},
+        "metrics": {name: {**metric_entry(metrics[name]), "check": checks[name]} for name in METRICS},
         "working": working,
         "sip": sip,
         "nav_line": month_end_line(nv, p),
@@ -542,6 +669,54 @@ def index_row(
         page["as_of"],
         *(metrics[h]["value"] for h in HEADLINES),
     ]
+
+
+def featured_codes(rows: Sequence[Sequence[object]], cats: dict[tuple[str, str], int]) -> list[int]:
+    """The 5 featured schemes, by a fixed rule (no hand-picked names): take the 5 categories with the most funds
+    in the index (ties: category name, then class, alphabetical) and, in each, the fund with the lowest scheme code."""
+    cat_col, code_col = INDEX_COLUMNS.index("category"), INDEX_COLUMNS.index("code")
+    names = {i: key for key, i in cats.items()}
+    first: dict[int, int] = {}
+    count: dict[int, int] = defaultdict(int)
+    for r in rows:
+        c, code = int(r[cat_col]), int(r[code_col])  # type: ignore[call-overload]
+        count[c] += 1
+        first[c] = min(first.get(c, code), code)
+    ranked = sorted(count, key=lambda c: (-count[c], names[c]))
+    return [first[c] for c in ranked[:FEATURED_COUNT]]
+
+
+def index_pages(
+    rows: Sequence[list[object]], amcs: dict[str, int], cats: dict[tuple[str, str], int]
+) -> dict[str, dict[str, object]]:
+    """The index as one or more pages, rows ordered by scheme code. Page 1 (key ``index``) holds the column list,
+    the AMC and category lists, the featured list, the page count and the first rows; pages 2 and up
+    (``index:2`` ...) hold ``page``, ``pages`` and ``rows`` only. A page is closed before it passes
+    INDEX_PAGE_BYTES, and any page over INDEX_MAX_BYTES fails the run. With few funds there is one page."""
+    ordered = sorted(rows, key=lambda r: int(r[0]))  # type: ignore[call-overload]
+    groups: list[list[list[object]]] = [[]]
+    size = 0
+    for r in ordered:
+        n = len(dumps(r).encode()) + 1
+        if groups[-1] and size + n > INDEX_PAGE_BYTES:
+            groups.append([])
+            size = 0
+        groups[-1].append(r)
+        size += n
+    head: dict[str, object] = {
+        "v": PAYLOAD_VERSION,
+        "page": 1,
+        "pages": len(groups),
+        "columns": list(INDEX_COLUMNS),
+        "amcs": [a for a, _ in sorted(amcs.items(), key=lambda kv: kv[1])],
+        "categories": [[c, k] for (c, k), _ in sorted(cats.items(), key=lambda kv: kv[1])],
+        "featured": featured_codes(ordered, cats),
+        "rows": groups[0],
+    }
+    out: dict[str, dict[str, object]] = {"index": head}
+    for n, g in enumerate(groups[1:], start=2):
+        out[f"index:{n}"] = {"v": PAYLOAD_VERSION, "page": n, "pages": len(groups), "rows": g}
+    return out
 
 
 def build_chunk(
@@ -626,6 +801,10 @@ def run(only: Sequence[int] | None = None, chunk: int = DEFAULT_CHUNK) -> int:
         res = Result()
         notes: list[str] = []
         try:
+            if expert_calc.STALE_DAYS != STALE_DAYS:
+                raise ExportError(
+                    f"engine and expert disagree on the step-back days: {STALE_DAYS} and {expert_calc.STALE_DAYS}"
+                )
             locked = conn.execute("SELECT pg_try_advisory_lock(%s)", (db.EXPORT_LOCK_KEY,)).fetchone()
             if not locked or not locked[0]:
                 raise ExportError("another site export is running (advisory lock is held)")
@@ -652,21 +831,14 @@ def run(only: Sequence[int] | None = None, chunk: int = DEFAULT_CHUNK) -> int:
                     by_code = {s.code: s for s in part}
                     rows += [index_row(by_code[c], page, amcs, cats) for c, page in pages.items()]
                     log.info("%d of %d schemes done", len(rows) + len(res.failed), len(schemes))
-                index = {
-                    "v": PAYLOAD_VERSION,
-                    "columns": list(INDEX_COLUMNS),
-                    "amcs": [a for a, _ in sorted(amcs.items(), key=lambda kv: kv[1])],
-                    "categories": [[c, k] for (c, k), _ in sorted(cats.items(), key=lambda kv: kv[1])],
-                    "rows": rows,
-                }
-                size = len(dumps(index).encode())
-                notes.append(f"index {len(rows)} rows, {size} bytes")
-                if size > INDEX_MAX_BYTES:
-                    raise ExportError(
-                        f"the index is {size} bytes, over the {INDEX_MAX_BYTES} limit: it needs a new layout"
-                    )
+                pages_out = index_pages(rows, amcs, cats)
+                sizes = {k: len(dumps(v).encode()) for k, v in pages_out.items()}
+                notes.append(f"index {len(rows)} rows in {len(sizes)} page(s), bytes {list(sizes.values())}")
+                for k, size in sizes.items():
+                    if size > INDEX_MAX_BYTES:
+                        raise ExportError(f"index page {k} is {size} bytes, over the {INDEX_MAX_BYTES} limit")
                 if only is None:  # the index and status describe the whole set; a partial run does not rewrite them
-                    write_batch(conn, run_id, {"index": index}, res)
+                    write_batch(conn, run_id, pages_out, res)
                     write_batch(conn, run_id, {"status": read_status(snap, run_id, len(rows))}, res)
             conn.execute("SELECT pg_advisory_unlock(%s)", (db.EXPORT_LOCK_KEY,))
             if res.failed:
