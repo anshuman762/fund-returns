@@ -41,6 +41,7 @@ from pipeline.validate import (
 INGEST_LOCK_KEY = 727_274_001  # pg advisory lock: one ingest transaction at a time
 PERFORMANCE_LOCK_KEY = 727_274_002  # pg advisory lock: one AMFI performance load at a time (pipeline.amfi_performance)
 METRICS_LOCK_KEY = 727_274_003  # pg advisory lock: one metric-row load at a time (pipeline.store_metrics)
+EXPORT_LOCK_KEY = 727_274_004  # pg advisory lock: one site export at a time (pipeline.export_site)
 # rows_read = rows_loaded + rows_unchanged + rows_corrected + rows_quarantined + rows_skipped
 COUNT_FIELDS = ("rows_read", "rows_loaded", "rows_unchanged", "rows_corrected", "rows_quarantined", "rows_skipped")
 # Outside the identity: quarantined rows from earlier runs that this run loaded (METRICS.md 8.3.5). Needs db/002.
