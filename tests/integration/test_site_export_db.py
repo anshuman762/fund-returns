@@ -280,7 +280,22 @@ def test_migration_fails_and_rolls_back_when_the_table_has_a_second_policy(
 
 
 @pytest.mark.parametrize(
-    "key", ["fund:abc", "fund:0", "fund:01", "fund:", "fund:-5", "fund:1x", "other", "Status", "", "index ", "index:1", "index:0", "index:x"]
+    "key",
+    [
+        "fund:abc",
+        "fund:0",
+        "fund:01",
+        "fund:",
+        "fund:-5",
+        "fund:1x",
+        "other",
+        "Status",
+        "",
+        "index ",
+        "index:1",
+        "index:0",
+        "index:x",
+    ],
 )
 def test_bad_keys_are_refused(empty_db: str, key: str) -> None:
     with psycopg.connect(empty_db) as conn, pytest.raises(errors.CheckViolation):

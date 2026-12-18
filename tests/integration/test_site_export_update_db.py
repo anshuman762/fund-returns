@@ -355,10 +355,12 @@ EXTRA = [  # extra schemes are copies of 101's NAVs
     (305, "regular", "growth"), (306, "direct", "growth"), (307, "direct", "growth"), (308, "direct", "growth"),
     (309, "regular", "growth"), (310, "direct", "growth"), (311, "direct", "growth"),
 ]  # fmt: skip
+LIQ = "liquid_mm_overnight"
 CATEGORY = {
-    107: ("Large Cap", "equity"), 301: ("Large Cap", "equity"), 302: ("Large Cap", "equity"), 303: ("Large Cap", "equity"),
+    107: ("Large Cap", "equity"), 301: ("Large Cap", "equity"), 302: ("Large Cap", "equity"),
+    303: ("Large Cap", "equity"),
     101: ("Flexi Cap", "equity"), 304: ("Flexi Cap", "equity"), 305: ("Flexi Cap", "equity"),
-    306: ("Liquid", "liquid_mm_overnight"), 307: ("Liquid", "liquid_mm_overnight"), 308: ("Liquid", "liquid_mm_overnight"),
+    306: ("Liquid", LIQ), 307: ("Liquid", LIQ), 308: ("Liquid", LIQ),
     102: ("Gilt", "debt"), 309: ("Gilt", "debt"),
     103: ("Index Fund", "index"), 310: ("Index Fund", "index"),
     106: ("Banking", "debt"), 311: ("Banking", "debt"),
