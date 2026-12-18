@@ -121,6 +121,11 @@ another site's copy of the data. The endpoints are undocumented (read from the o
 may change or close them at any time, and getting past a block is not our call. The NAV ingest is unaffected, so the
 site keeps working; only reconciliation against AMFI's figures stops.
 
+**Finding, 2026-12-18 (issue #18).** The 403 on `fundperformancefilters` (run_id 241) is not specific to Render. The
+manual workflow `.github/workflows/amfi-probe.yml` makes one request through `pipeline.fetch`, and from a GitHub
+Actions runner AMFI also answered 403 (3681-byte body). The NAV download works from Render, so only this undocumented
+API is refused. Run the probe at most once per question; do not loop it, and do not add headers or proxies.
+
 Open an issue for **data-agent** (owner of `pipeline/`) and tell the owner. Include the `raw.ingest_runs` row
 (including `error` and `notes`), the Render log lines around the error, whether AMFI's Fund Performance page still
 works in a browser, and, if the envelope was landed, the field names from the error. Never paste the database URL.
