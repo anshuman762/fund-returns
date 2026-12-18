@@ -1,6 +1,13 @@
 # Runbook: AMFI published returns (`amfi_performance`)
 
-Job: `python -m pipeline.amfi_performance`, run by the Render cron `fund-returns-daily-ingest` right after the NAV
+**Not in the nightly job for now.** AMFI's endpoint answers HTTP 403 every night (from Render and from GitHub
+Actions), so the step failed the whole cron every night and hid real failures. It is out of the Render command in
+`infra/render.yaml` until a legitimate data route exists. Do not work around the 403 (see section 4). To put it back,
+add `python -m pipeline.amfi_performance; b=$?; ` after the ingest command and `|| b != 0` in the final `exit` test
+in `infra/render.yaml`. The job code, the `amfi-probe` workflow and this runbook stay. Until then the reconciliation
+against AMFI's figures gets no new data.
+
+Job: `python -m pipeline.amfi_performance`, when enabled, run by the Render cron `fund-returns-daily-ingest` right after the NAV
 ingest (23:00 IST, 17:30 UTC). The two jobs run independently: either one can fail without stopping the other, and
 the cron is marked failed if either fails. See `ingest.md` for the NAV ingest.
 

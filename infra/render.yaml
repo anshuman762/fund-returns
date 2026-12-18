@@ -19,9 +19,11 @@ services:
     # Cron schedules run in UTC. 17:30 UTC is 23:00 IST, after AMFI has published the day's NAVs.
     schedule: "30 17 * * *"
     buildCommand: pip install -r requirements.txt
-    # Three jobs in one cron, so there is no second paid service and no second set of secrets:
-    # the NAV ingest, then AMFI's published returns (raw.amfi_performance), then our own returns computed by the
-    # engine and stored in calc.* (pipeline.nightly_metrics, needs db/005). Each runs even if another fails,
+    # Two jobs in one cron, so there is no second paid service and no second set of secrets:
+    # the NAV ingest, then our own returns computed by the engine and stored in calc.* (pipeline.nightly_metrics,
+    # needs db/005). AMFI's published returns (pipeline.amfi_performance) are NOT in this command: AMFI's endpoint
+    # answers HTTP 403 every night, so it failed the whole cron nightly. See docs/runbooks/amfi-performance.md.
+    # Each runs even if another fails,
     # each writes its own raw.ingest_runs row, and the cron fails if any of them fails.
     # Runbooks: docs/runbooks/ingest.md, docs/runbooks/amfi-performance.md and docs/runbooks/metrics.md.
     #
@@ -30,7 +32,7 @@ services:
     # month-end snapshot), plus a smaller run per due AMFI report date (at most 10 a night). Engine memory on this
     # 0.5c-512mb plan has not been measured at full history. If it runs out of memory or gets close to the cron's
     # time limit, tell the owner: a larger plan costs money, so the plan is not changed here without them.
-    startCommand: bash -c 'python -m pipeline.ingest_daily; a=$?; python -m pipeline.amfi_performance; b=$?; python -m pipeline.nightly_metrics; c=$?; exit $(( a != 0 || b != 0 || c != 0 ))'
+    startCommand: bash -c 'python -m pipeline.ingest_daily; a=$?; python -m pipeline.nightly_metrics; c=$?; exit $(( a != 0 || c != 0 ))'
     envVars:
       - key: DATABASE_URL
         sync: false
