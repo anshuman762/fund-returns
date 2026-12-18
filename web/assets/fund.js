@@ -40,17 +40,20 @@
 
     // status chips: derived only from what the payload holds
     var withVal = f.returns.filter(function (r) { return r.value != null; });
-    var checked = withVal.filter(function (r) { return r.check; });
-    var allOk = rules.tolerance != null && checked.length && checked.every(function (r) { return Number(r.check.relDiff) <= Number(rules.tolerance); });
+    var checked = f.returns.filter(function (r) { return r.check; });
+    var nullAgreed = checked.filter(function (r) { return r.value == null; }).length;
+    var allOk = rules.tolerance != null && checked.length && checked.every(function (r) { return r.check.agreedNull || FR.lte(r.check.relDiff, rules.tolerance); });
     var chips = el('section', { class: 'badges', 'aria-label': 'Checks' });
     if (f.inactive) chips.appendChild(el('span', { class: 'chip warn', text: 'Inactive: no recent NAV, figures are as of ' + asOf }));
     if (checked.length) {
       chips.appendChild(el('span', { class: 'chip ' + (allOk ? 'ok' : 'warn') }, [
-        allOk && checked.length === withVal.length ? 'All ' + checked.length + ' return figures confirmed by the independent calculator'
-          : checked.length + ' of ' + withVal.length + ' return figures checked by the independent calculator']));
+        allOk && checked.length === f.returns.length ? 'All ' + checked.length + ' return figures confirmed by the independent calculator'
+          + (nullAgreed ? ' (' + nullAgreed + ' of them: both calculators find no value, for the same reason)' : '')
+          : checked.length + ' of ' + f.returns.length + ' return figures checked by the independent calculator']));
     } else chips.appendChild(el('span', { class: 'chip', text: 'No independent check stored for this fund yet' }));
-    chips.appendChild(el('span', { class: 'chip warn', text: 'AMFI comparison ' + (status.amfiComparison || 'pending') }));
-    chips.appendChild(el('span', { class: 'chip', text: 'Rulebook ' + f.metricsVersion + (f.computedAt ? ' \u00B7 computed ' + FR.date(f.computedAt) : '') }));
+    var am = FR.amfi(status.amfiComparison);
+    chips.appendChild(el('span', { class: 'chip warn', text: 'AMFI comparison ' + am.state + (am.note ? ': ' + am.note : '') }));
+    chips.appendChild(el('span', { class: 'chip', text: 'Rulebook ' + f.metricsVersion + (status.computedAt ? ' \u00B7 computed ' + FR.date(FR.istParts(status.computedAt).date) + ', ' + FR.istParts(status.computedAt).time : (f.computedAt ? ' \u00B7 computed ' + FR.date(f.computedAt) : '')) }));
     parts.push(chips);
 
     // returns table
@@ -62,7 +65,9 @@
     rows.push(r1);
     if (f.returns.some(function (r) { return r.check; })) {
       var r2 = el('tr', { class: 'sub' }, [el('th', { scope: 'row' }, [el('span', { style: 'display:inline-flex;align-items:center;gap:4px' }, ['Independent check', FR.tip(FR.HELP.independent, 'the independent check')])])]);
-      f.returns.forEach(function (r) { r2.appendChild(r.check ? el('td', { class: neg(r.check.value) ? 'neg' : '', text: FR.pct(r.check.value) }) : el('td', { 'aria-label': 'no independent check', text: '\u2014' })); });
+      f.returns.forEach(function (r) { if (!r.check) r2.appendChild(el('td', { 'aria-label': 'no independent check', text: '\u2014' }));
+        else if (r.check.agreedNull) r2.appendChild(el('td', { 'aria-label': 'both calculators find no value' }, [el('span', { class: 'nullv', text: '\u2014' }), el('span', { class: 'why', text: 'Also no value, same reason' })]));
+        else r2.appendChild(el('td', { class: neg(r.check.value) ? 'neg' : '', title: 'Relative gap to the engine: ' + r.check.relDiff, text: FR.pct(r.check.value) })); });
       rows.push(r2);
     }
     var r3 = el('tr', { class: 'sub' }, [el('th', { scope: 'row', text: 'Measured as' })]);
@@ -99,7 +104,7 @@
 
     parts.push(el('section', { class: 'three' }, [
       el('div', null, [el('h3', { text: 'Where the numbers come from' }), el('p', { text: 'NAVs published by AMFI, loaded nightly. Rows that fail a check are held for review, never silently used.' })]),
-      el('div', null, [el('h3', { text: 'How they\u2019re checked' }), el('p', { text: 'A second calculator, built separately in exact decimal arithmetic, must agree with the first' + (rules.tolerance != null ? ' to a relative gap of ' + rules.tolerance : '') + '. AMFI\u2019s own published figures are compared separately; that comparison is pending because AMFI blocks automated access and we do not work around it.' })]),
+      el('div', null, [el('h3', { text: 'How they\u2019re checked' }), el('p', { text: 'A second calculator, built separately in exact decimal arithmetic, must agree with the first' + (rules.tolerance != null ? ' to a relative gap of ' + rules.tolerance : '') + '. AMFI\u2019s own published figures are compared separately; ' + (FR.amfi(status.amfiComparison).state === 'pending' ? 'that comparison is pending: no result is stored yet, so none is shown.' : 'the stored comparison state is ' + FR.amfi(status.amfiComparison).state + '.') + '' })]),
       el('div', null, [el('h3', { text: 'What this isn\u2019t' }), el('p', { text: 'Not investment advice. Not a recommendation. Past returns do not predict future returns.' })])]));
     parts.push(el('footer', { class: 'legal', text: 'Not investment advice. Past returns do not predict future returns. NAV data: AMFI. Figures as of ' + asOf + '.' }));
     parts.forEach(function (p) { main.appendChild(p); });

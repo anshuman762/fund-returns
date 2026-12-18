@@ -180,30 +180,71 @@
   /* ---------- adapter: the stored payloads (pipeline/export_site.py, "v": 1) -> the shapes the pages read ---------- */
   // Words only. The stored payload carries metric names, not labels.
   FR.LABEL = { abs_1w: '1 week', abs_1m: '1 month', abs_3m: '3 months', abs_6m: '6 months', cagr_1y: '1 year', cagr_3y: '3 years', cagr_5y: '5 years' };
+  // Plain-words labels for the reasons a NAV row can be held (the explanation sentence itself is stored in the payload).
+  FR.HELD_WHAT = {
+    nav_not_a_number: 'No usable number', nav_not_positive: 'NAV of zero or below', future_date: 'Dated in the future',
+    day_change_exceeds_limit: 'Moved more than the daily limit', first_nav_implausible: 'First NAV looks implausible',
+    no_scheme_code: 'No scheme code', bad_date: 'Unreadable date', nav_exceeds_storage_precision: 'Too many digits',
+    conflicting_duplicate_in_file: 'Listed twice with different NAVs', malformed_line: 'Line not in the expected layout'
+  };
   function adaptStatus(p) {
     var runs = p.runs || {}, daily = (runs.daily || []).filter(function (r) { return r.status === 'success'; })[0] || null;
-    var t = p.totals || {};
+    var t = p.totals || {}, am = p.amfi_comparison;
     return {
       metricsVersion: p.metrics_version, asOf: t.metrics_as_of || null, totals: t,
       runDate: daily && daily.finished_at ? daily.finished_at.slice(0, 10) : null,
       runTime: daily && daily.finished_at ? daily.finished_at.slice(11, 16) + ' IST' : null,
+      computedAt: p.computed_at || null, // ISO text with +05:30 (IST); the page cuts it into date and time as text
       run: daily ? { read: daily.read, loaded: daily.loaded, unchanged: daily.unchanged, corrected: daily.corrected, held: daily.held } : null,
-      quarantine: p.quarantine_items || {}, heldExamples: [], featured: [], rules: {}, amfiComparison: null
+      quarantine: p.quarantine_items || {},
+      heldExamples: (p.held_examples || []).map(function (h) {
+        return { code: String(h.scheme_code), name: h.scheme_name || ('Scheme ' + h.scheme_code), navDate: h.nav_date, reason: h.reason,
+          what: FR.HELD_WHAT[h.reason] || h.reason, why: h.explanation };
+      }),
+      featured: [], // the featured list now travels in 'index'
+      rules: p.rules ? { tolerance: p.rules.tolerance, maxStepBackDays: p.rules.maxStepBackDays } : {},
+      amfiComparison: am ? { state: am.state, note: am.note || '' } : null
     };
   }
-  function adaptIndex(p) {
-    var c = p.columns || [], ix = function (n) { return c.indexOf(n); };
-    return { asOf: null, funds: (p.rows || []).map(function (r) {
-      var cat = (p.categories || [])[r[ix('category')]];
-      return { code: r[ix('code')], name: r[ix('name')], amc: (p.amcs || [])[r[ix('amc')]] || null, category: cat ? cat[0] : null, plan: r[ix('plan')], option: r[ix('option')] };
-    }) };
+  /* The index is one row 'index' (page 1: columns, amcs, categories, featured, pages, rows) and, when large, 'index:2'..'index:<pages>'
+     (same columns, rows only). All pages are turned into one funds list. */
+  var IX = null; // page-1 lookup tables, kept so later pages can be decoded
+  function indexRows(p, ix) {
+    var c = ix.columns, at = function (n) { return c.indexOf(n); };
+    return (p.rows || []).map(function (r) {
+      var cat = ix.categories[r[at('category')]];
+      return { code: r[at('code')], name: r[at('name')], amc: ix.amcs[r[at('amc')]] || null, category: cat ? cat[0] : null, plan: r[at('plan')], option: r[at('option')] };
+    });
   }
+  function adaptIndex(p) {
+    IX = { columns: p.columns || [], amcs: p.amcs || [], categories: p.categories || [] };
+    return { asOf: null, featured: (p.featured || []).map(String), pages: p.pages || 1, loadedPages: 1, funds: indexRows(p, IX) };
+  }
+  function adaptIndexPage(p) {
+    if (!IX) throw new Error('Index page ' + p.page + ' arrived before page 1.');
+    return { page: p.page, funds: indexRows(p, IX) };
+  }
+  // check {value, rel_diff} -> {value, relDiff}. value null means both calculators agree on 'no value, same reason'
+  // (agreedNull). No 'check' key at all (older payloads) -> null: no independent check stored.
+  function adaptCheck(e) {
+    var c = e && e.check;
+    if (!c) return null;
+    return { value: c.value == null ? null : c.value, relDiff: c.rel_diff == null ? null : c.rel_diff, agreedNull: c.value == null };
+  }
+  /* Digits of agreement, read from the stored rel_diff text only: '3.355e-15' -> 14 (the gap is below 1e-14, so at least 14 digits agree); '0' -> null (identical). Display only. */
+  FR.agreeDigits = function (relDiff) {
+    var m = /^[0-9.]+[eE]-(\d+)$/.exec(String(relDiff));
+    return m ? parseInt(m[1], 10) - 1 : null; // 1e-15 or smaller means the first 14 digits agree, so N-1 (conservative)
+  };
+  /* amfi_comparison: {state, note} (payload) or a plain string (sample fixture) -> {state, note} */
+  FR.amfi = function (x) { return !x ? { state: 'pending', note: '' } : typeof x === 'string' ? { state: x, note: '' } : x; };
+  FR.istParts = function (iso) { return iso ? { date: iso.slice(0, 10), time: iso.slice(11, 16) + ' IST' } : null; };
   function adaptFund(p) {
     var id = p.identity, m = p.metrics || {}, w = p.working || {}, ret = [], sip = {};
     Object.keys(FR.LABEL).forEach(function (k) {
       if (!m[k]) return;
       var x = w[k];
-      ret.push({ metric: k, kind: k.indexOf('cagr') === 0 ? 'cagr' : 'abs', label: FR.LABEL[k], value: m[k].value, reason: m[k].reason, check: null,
+      ret.push({ metric: k, kind: k.indexOf('cagr') === 0 ? 'cagr' : 'abs', label: FR.LABEL[k], value: m[k].value, reason: m[k].reason, check: adaptCheck(m[k]),
         working: x && x.start_date ? { asked: x.start_requested, startDate: x.start_date, startNav: x.start_nav, endDate: x.end_date, endNav: x.end_nav, days: x.days, ratio: x.ratio, calendar: null } : null });
     });
     [1, 3, 5].forEach(function (y) {
@@ -211,7 +252,7 @@
       var l = (p.sip || {})[String(y)];
       sip[String(y)] = { n: l ? l.count : null, monthlyAmount: l ? l.amount_each : null, invested: e.total_invested == null ? null : e.total_invested,
         finalValue: e.final_value == null ? null : e.final_value, gain: e.gain == null ? null : e.gain, units: l ? l.units_total : null,
-        xirr: e.value, reason: e.reason,
+        xirr: e.value, reason: e.reason, check: adaptCheck(e),
         instalments: l ? l.instalments.map(function (a) { return { scheduled: a[0], date: a[1], nav: a[2], units: a[3] }; }) : [] };
     });
     return { code: id.code, name: id.name, amc: id.amc, category: id.category, plan: id.plan + ' \u00B7 ' + id.option, nav: p.nav.value, navDate: p.nav.date,
@@ -222,6 +263,7 @@
     if (!p || p.v == null) return p; // the local sample fixture (schema 1) already has the page shapes
     if (key === 'status') return adaptStatus(p);
     if (key === 'index') return adaptIndex(p);
+    if (/^index:\d+$/.test(key)) return adaptIndexPage(p);
     return adaptFund(p);
   }
 
@@ -261,6 +303,19 @@
     return p.then(function () { var o = {}; keys.forEach(function (k) { if (k in cache) o[k] = cache[k]; }); return o; });
   };
 
+  // Fetch index:2..index:<pages> and append their funds to index.funds (same array object, so a search already running sees them).
+  FR.loadIndexRest = function (index) {
+    if (!index || index.rest) return index && index.rest;
+    var keys = [];
+    for (var n = 2; n <= (index.pages || 1); n++) keys.push('index:' + n);
+    if (!keys.length) { index.rest = Promise.resolve(); return index.rest; }
+    index.rest = FR.load(keys).then(function (d) {
+      keys.forEach(function (k) { if (!d[k]) throw new Error('Index page ' + k + ' is missing from the data service.'); });
+      keys.forEach(function (k) { Array.prototype.push.apply(index.funds, d[k].funds); index.loadedPages++; });
+    });
+    return index.rest;
+  };
+
   FR.showError = function (msg) {
     var m = document.getElementById('main');
     if (m) { m.innerHTML = ''; m.appendChild(FR.el('div', { class: 'error', role: 'alert' }, [
@@ -274,7 +329,14 @@
 
   /* ---------- search over the 'index' payload ---------- */
   FR.search = function (input, list, status, index) {
-    var funds = (index && index.funds) || [];
+    var funds = (index && index.funds) || [], more = false;
+    // Further index pages load in the background as soon as the search is set up, so they are normally there before the first key.
+    // A search typed earlier still works on what has arrived, says so, and is re-run when the rest lands.
+    if (index && (index.pages || 1) > 1) {
+      more = true;
+      FR.loadIndexRest(index).then(function () { more = false; if (input.value) run(); },
+        function (e) { more = false; status.textContent = 'Part of the fund list could not be loaded: ' + e.message; });
+    }
     function norm(s) { return String(s).toLowerCase(); }
     function run() {
       var t = norm(input.value).trim();
@@ -285,7 +347,8 @@
         var hay = norm(f.name + ' ' + f.code + ' ' + (f.amc || ''));
         return words.every(function (w) { return hay.indexOf(w) >= 0; });
       }).slice(0, 8);
-      if (!hits.length) list.appendChild(FR.el('li', { class: 'none', text: 'No fund matches that.' }));
+      if (!hits.length) list.appendChild(FR.el('li', { class: 'none', text: more ? 'No match yet. Still loading the rest of the fund list.' : 'No fund matches that.' }));
+      else if (more) list.appendChild(FR.el('li', { class: 'none', text: 'Still loading the rest of the fund list; more may appear.' }));
       hits.forEach(function (f) {
         list.appendChild(FR.el('li', null, [FR.el('a', { href: 'fund.html?code=' + encodeURIComponent(f.code) }, [
           FR.el('span', { text: f.name }), FR.el('small', { text: (f.amc ? f.amc + ' \u00B7 ' : '') + 'code ' + f.code })])]));
@@ -301,7 +364,8 @@
     });
     list.addEventListener('keydown', function (e) {
       var cur = document.activeElement;
-      if (e.key === 'ArrowDown' && cur.parentNode.nextElementSibling) { e.preventDefault(); cur.parentNode.nextElementSibling.querySelector('a').focus(); }
+      var nx = cur.parentNode && cur.parentNode.nextElementSibling, na = nx && nx.querySelector('a');
+      if (e.key === 'ArrowDown' && na) { e.preventDefault(); na.focus(); }
       if (e.key === 'ArrowUp') { e.preventDefault(); var p = cur.parentNode.previousElementSibling; (p ? p.querySelector('a') : input).focus(); }
       if (e.key === 'Escape') input.focus();
     });

@@ -14,7 +14,7 @@
     if (!d.status || !d.index) throw new Error('The status or index row is missing from the data service.');
     st.status = d.status; st.index = d.index;
     FR.search($('s'), $('sres'), $('sstat'), d.index);
-    var feat = (d.status.featured || []).map(String);
+    var feat = (d.index.featured && d.index.featured.length ? d.index.featured : (d.status.featured || [])).map(String);
     if (!feat.length) feat = d.index.funds.slice(0, 5).map(function (f) { return String(f.code); });
     st.featured = feat;
     return FR.load(['fund:' + feat[0]]).then(function (f) {
@@ -116,7 +116,8 @@
     $('replay').hidden = r.value == null || !w;
     if (r.value == null || !w) {
       box.appendChild(el('div', { class: 'nullbox' }, [el('b', { text: 'Not available. ' }), FR.reasonText(r.reason),
-        el('div', { class: 'note', style: 'margin-top:6px', text: 'We show a dash, never a zero, when a figure cannot be computed. As of ' + FR.date(f.asOf) + '.' })]));
+        el('div', { class: 'note', style: 'margin-top:6px', text: 'We show a dash, never a zero, when a figure cannot be computed. As of ' + FR.date(f.asOf) + '.' +
+          (r.check && r.check.agreedNull ? ' The second calculator also finds no value, for the same reason.' : '') })]));
       return;
     }
     var rules = st.status.rules || {};
@@ -146,31 +147,40 @@
     stepEls.push(step('3 \u00B7 TURN IT INTO A RETURN', [
       el('p', { class: 'eq' }, [formula + ' = ', el('b', { style: 'font-size:20px', text: valTxt })]),
       el('p', { class: 'note', text: isCagr ? 'CAGR: the steady yearly rate that turns the start NAV into the end NAV over that many days.' : 'Absolute return: the plain change over the period, not turned into a yearly rate.' })]));
-    // 4 (only when the payload has the independent figure)
-    var ok = null;
-    if (r.check) {
-      var a = FR.pctPlain(r.value), b = FR.pctPlain(r.check.value), n = 0;
+    // 4 (only when the payload has the independent figure; older payloads have none)
+    var ok = null, c = r.check;
+    if (c && c.agreedNull) {
+      // both calculators say 'no value' for the same reason; nothing to compare digit by digit
+      ok = true;
+      stepEls.push(el('div', { class: 'step dark' }, [el('span', { class: 'k', text: '4 \u00B7 TWO CALCULATORS, WRITTEN SEPARATELY' }),
+        el('p', null, ['Both calculators give ', el('b', { text: 'no value' }), ' and for the same reason: ' + FR.reasonText(r.reason)])]));
+    } else if (c) {
+      var a = FR.pctPlain(r.value), b = FR.pctPlain(c.value), n = 0;
       while (n < a.length && n < b.length && a[n] === b[n]) n++;
-      var sig = a.slice(0, n).replace(/[-.]/g, '').replace(/^0+/, '').length;
-      ok = rules.tolerance != null ? Number(r.check.relDiff) <= Number(rules.tolerance) : null;
+      var dg = FR.agreeDigits(c.relDiff);
+      ok = rules.tolerance != null ? FR.lte(c.relDiff, rules.tolerance) : null;
       var line = function (who, s) {
         return el('div', { class: 'row' }, [el('span', { class: 'who', text: who }),
           el('span', { class: 'num' }, [el('span', { class: 'm', text: s.slice(0, n) }), s.slice(n), '%'])]);
       };
-      var verdict = el('p', null, ['They agree to ', el('b', { text: sig + ' significant digits' }), '. Relative gap ' + r.check.relDiff +
-        (rules.tolerance != null ? '; the rulebook allows ' + rules.tolerance + '.' : '.')]);
-      var s4 = el('div', { class: 'step dark' }, [el('span', { class: 'k', text: '4 \u00B7 TWO CALCULATORS, WRITTEN SEPARATELY' }),
-        line('Engine (pandas, float64)', a), line('Expert (28-digit decimal)', b), verdict]);
-      stepEls.push(s4);
+      var gap = 'Relative gap ' + c.relDiff + (rules.tolerance != null ? '; the rulebook allows ' + rules.tolerance + '.' : '.');
+      var verdict = dg == null ? el('p', null, ['The two figures are identical to the stored precision. ' + gap])
+        : el('p', null, ['Checked: they agree to ', el('b', { text: dg + ' digits' }), '. ' + gap]);
+      stepEls.push(el('div', { class: 'step dark' }, [el('span', { class: 'k', text: '4 \u00B7 TWO CALCULATORS, WRITTEN SEPARATELY' }),
+        line('Engine (pandas, float64)', a), line('Expert (28-digit decimal)', b), verdict]));
     }
     // 5
     var chips = el('div', { class: 'chips' });
-    if (r.check) chips.appendChild(el('span', { class: 'chip ' + (ok === false ? 'bad' : 'ok'), text: ok === false ? 'Independent check disagrees: under review' : 'Independent check agrees' }));
+    if (c) chips.appendChild(el('span', { class: 'chip ' + (ok === false ? 'bad' : 'ok'), text: ok === false ? 'Independent check disagrees: under review' : 'Independent check agrees' }));
     else chips.appendChild(el('span', { class: 'chip', text: 'No independent check stored for this figure yet' }));
-    chips.appendChild(el('span', { class: 'chip warn', text: 'AMFI\u2019s own figure: comparison ' + (st.status.amfiComparison || 'pending') }));
+    chips.appendChild(amfiChip());
     stepEls.push(chips);
     stepEls.forEach(function (s) { s.hidden = true; box.appendChild(s); });
     play(true);
+  }
+  function amfiChip() {
+    var am = FR.amfi(st.status.amfiComparison);
+    return el('span', { class: 'chip warn', text: 'AMFI\u2019s own figure: comparison ' + am.state + (am.note ? ' \u00B7 ' + am.note : '') });
   }
   function step(title, kids) { return el('div', { class: 'step' }, [el('span', { class: 'k', text: title })].concat(kids)); }
 
@@ -243,6 +253,11 @@
         el('span', { class: 'v ' + t[3], text: t[1] })]));
     });
     if (s.xirr == null) box.lastChild.appendChild(el('span', { class: 'note', text: FR.reasonText(s.reason) }));
+    if (s.check) {
+      var sc = s.check, dgs = sc.agreedNull ? null : FR.agreeDigits(sc.relDiff);
+      box.lastChild.appendChild(el('span', { class: 'note', text: sc.agreedNull ? 'Second calculator: also no value, same reason.'
+        : 'Second calculator: ' + FR.pct(sc.value) + (dgs == null ? ', identical' : ', agrees to ' + dgs + ' digits') + ' (relative gap ' + sc.relDiff + ').' }));
+    }
     // insight
     var maxI = inst.reduce(function (a, b) { return Number(b.units) > Number(a.units) ? b : a; });
     var minI = inst.reduce(function (a, b) { return Number(b.units) < Number(a.units) ? b : a; });
@@ -256,6 +271,9 @@
   function renderRun() {
     var s = st.status;
     $('runTitle').textContent = s.runDate ? 'Last night\u2019s run, ' + FR.date(s.runDate) + ', ' + s.runTime : 'Last night\u2019s run: no successful run is stored yet';
+    var ct = FR.istParts(s.computedAt), am = FR.amfi(s.amfiComparison), meta = $('runMeta');
+    if (meta) meta.textContent = (ct ? 'Figures computed ' + FR.date(ct.date) + ', ' + ct.time + '. ' : '') + 'AMFI\u2019s own figures: comparison ' + am.state + (am.note ? ' (' + am.note + ')' : '') +
+      (am.state === 'pending' ? '. Pending means not done yet; no result is shown.' : '.');
     var box = $('held'); box.innerHTML = '';
     var qr = Object.keys(s.quarantine || {}).sort();
     if (!(s.heldExamples || []).length) {
@@ -271,7 +289,7 @@
       var btn = el('button', { type: 'button', 'aria-expanded': String(open), 'aria-controls': pid }, [
         el('span', { style: 'font-weight:600' }, [h.name + ' ', el('span', { class: 'muted', style: 'font-weight:400', text: '\u00B7 ' + h.code })]),
         el('span', { class: 'what', text: h.what })]);
-      var p = el('p', { id: pid, text: h.why }); p.hidden = !open;
+      var p = el('p', { id: pid, text: h.why + (h.navDate ? ' (NAV dated ' + FR.date(h.navDate) + ')' : '') }); p.hidden = !open;
       var wrap = el('div', { class: 'acc' + (open ? ' open' : '') }, [btn, p]);
       btn.addEventListener('click', function () {
         var now = btn.getAttribute('aria-expanded') !== 'true';
