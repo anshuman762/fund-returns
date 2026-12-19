@@ -294,9 +294,9 @@
       var list = need.map(function (k) { return '"' + k.replace(/"/g, '') + '"'; }).join(',');
       var url = cfg.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/site_export?select=key,payload&key=in.(' + encodeURIComponent(list) + ')';
       p = fetch(url, { headers: { apikey: cfg.SUPABASE_ANON_KEY, Accept: 'application/json', 'Accept-Profile': 'calc' } }).then(function (r) {
-        if (!r.ok) throw new Error('The data service answered HTTP ' + r.status + '.');
+        if (!r.ok) { var err = new Error('The data service answered HTTP ' + r.status + '.'); err.http = r.status; throw err; }
         return r.json();
-      }).then(function (rows) { rows.forEach(function (r) { cache[r.key] = adapt(r.key, r.payload); }); });
+      }, function (e) { if (!e.http) e.message = 'The data service could not be reached.'; throw e; }).then(function (rows) { rows.forEach(function (r) { cache[r.key] = adapt(r.key, r.payload); }); });
     } else {
       p = Promise.reject(new Error('The data source is not configured yet (web/config.js still has placeholders).'));
     }
@@ -319,7 +319,9 @@
   FR.showError = function (msg) {
     var m = document.getElementById('main');
     if (m) { m.innerHTML = ''; m.appendChild(FR.el('div', { class: 'error', role: 'alert' }, [
-      FR.el('b', { text: 'The numbers could not be loaded. ' }), msg])); }
+      FR.el('b', { text: 'Results are not available right now. ' }),
+      'The numbers could not be loaded from the data service, so nothing is shown rather than anything out of date or made up. Please try again later. ',
+      FR.el('span', { class: 'note', text: '(Detail: ' + msg + ')' })])); }
   };
   FR.sampleBanner = function () {
     if (FR.mode !== 'sample') return;
