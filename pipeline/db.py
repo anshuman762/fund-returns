@@ -27,6 +27,8 @@ from pipeline.validate import (
     INSERT,
     N_MAX_DAYS,
     R_DAY_CHANGE,
+    R_DUPLICATE,
+    R_FUTURE,
     SKIPPED,
     SKIPPED_RESOLUTION,
     Decision,
@@ -316,6 +318,31 @@ def open_items(conn: psycopg.Connection, codes: Iterable[int]) -> dict[tuple[int
         latest = QRow(q_date, q_nav, quarantine_id=qid) if qid is not None and q_nav and q_nav > 0 else None
         out[(code, reason)] = OpenItem(item_id, code, reason, mark, latest)
     return out
+
+
+def stored_and_held(
+    conn: psycopg.Connection, keys: Iterable[Key]
+) -> tuple[dict[Key, Decimal], set[tuple[int, date, Decimal]]]:
+    """For these (scheme_code, nav_date) keys: the NAVs in ts.nav, and every (code, date, NAV) ever quarantined, open
+    or resolved. Left out are open rows whose reason was not the NAV itself and can pass: a date that was still in the
+    future, and two values for one date in one file. In its own transaction; for use outside the data transaction."""
+    with conn.transaction():
+        stage_keys(conn, keys)
+        stored = conn.execute(
+            "SELECT n.scheme_code, n.nav_date, n.nav FROM ts.nav n JOIN _keys USING (scheme_code, nav_date)"
+        )
+        existing = {(code, d): nav for code, d, nav in stored}
+        held = set()
+        for code, d, text in conn.execute(
+            """SELECT q.scheme_code, q.nav_date, q.nav_text
+                 FROM raw.quarantine q JOIN _keys USING (scheme_code, nav_date)
+                WHERE q.resolution IS NOT NULL OR q.reason <> ALL(%s)""",
+            ([R_FUTURE, R_DUPLICATE],),
+        ):
+            nav = parse_nav(text or "")
+            if nav is not None:
+                held.add((code, d, nav))
+    return existing, held
 
 
 def recorded_keys(conn: psycopg.Connection, unkeyed_lines: Iterable[str]) -> set[QuarantineKey]:

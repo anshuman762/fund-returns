@@ -1,7 +1,8 @@
 # fund-returns
 
-Every Indian mutual fund's returns, computed nightly from AMFI data and proved two ways: against an independent
-expert calculation you can check in Excel, and against AMFI's own published figures.
+Every Indian mutual fund's returns, computed nightly from AMFI data and checked against an independent expert
+calculation that you can follow in Excel. See the results at
+[anshuman762.github.io/fund-returns](https://anshuman762.github.io/fund-returns/).
 
 The rule that shapes everything here: **code computes every number.** AI agents write, review and explain the code;
 no AI model is ever called when the numbers are produced.
@@ -11,15 +12,17 @@ no AI model is ever called when the numbers are produced.
 | Part | State |
 | --- | --- |
 | Nightly NAV ingest from AMFI | **Live.** Render cron at 23:00 IST, about 14,500 rows a night |
-| History back to 2006 | **Loading.** Resumable backfill from GitHub Actions, in 30-day windows |
+| Nightly catch-up of the last 7 days | **New.** Adds NAVs that a held night or a late publisher left out, and raises an alarm if a date stays incomplete |
+| History back to 2006 | **Loaded.** Resumable backfill from GitHub Actions, in 30-day windows |
 | Data-quality rules (METRICS.md §8) | **Live.** Suspicious NAVs are held for review with an audit trail, never deleted |
 | Expert calculator, golden set, Excel workbench | **Done.** Independent Decimal implementation, checked against Excel formulas |
-| Returns engine: absolute, CAGR, SIP XIRR | **In review.** Agrees with the expert on every golden case |
-| Nightly comparison with AMFI's published returns | **Next** |
-| Small site and morning report | Planned |
+| Returns engine: absolute, CAGR, SIP XIRR | **Live.** Runs every night; agrees with the expert on every golden case |
+| Public site | **Live.** Static pages on GitHub Pages, for active Growth plans |
+| Comparison with AMFI's published returns | **Blocked.** Built, but AMFI's endpoint refuses the request (HTTP 403) |
+| Morning report | Planned |
 
-As of 2026-12-17 (history load still running): 11.7 million NAVs stored for 33,664 schemes, from 2006-04-01 to
-2026-12-16. These figures come from a database query, not an estimate.
+As of 2026-12-27: 35.9 million NAVs stored for 38,527 schemes, from 2006-04-01, and 3,649 active funds on the site.
+These figures come from the nightly status record in the database, not an estimate.
 
 ## How it works
 
@@ -29,11 +32,11 @@ AMFI NAV files ──► pipeline/ (fetch, parse, validate) ──► Postgres t
                          └─► raw.quarantine (held for review)│
                                                              ▼
                       engine/ (pandas, NumPy) ──► returns ──► expert/ sign-off (Decimal, 1e-7)
-                                                             └─► AMFI published returns (0.01 pp)
+                                                             └─► public site
 ```
 
-1. **Collect.** Downloads AMFI's daily NAV file, and its history report 30 days at a time. Every file is kept with
-   its SHA-256, so any day can be replayed.
+1. **Collect.** Downloads AMFI's daily NAV file, and its history report for the last 7 days. Daily files are kept
+   whole; for history reports only the SHA-256 is kept.
 2. **Check.** Each row is validated against a versioned rulebook (`METRICS.md` §8): non-numbers are skipped, and
    day-to-day moves beyond a limit that widens with the gap are held. A move is confirmed or reverted by the next NAV.
 3. **Store.** NAVs are stored exactly as published (`NUMERIC`, never float) with idempotent upserts, so re-running
@@ -52,6 +55,13 @@ AMFI NAV files ──► pipeline/ (fetch, parse, validate) ──► Postgres t
   reached 20 years ahead and held 46,561 good history rows. The run was stopped, the rule was changed through the
   rulebook (1.2.0: a later NAV counts only within 7 days), and a one-off re-check loaded 53,559 held rows. No data
   was deleted.
+- **Two days went missing and nothing noticed.** On 21 and 22 December 2026 AMFI's file was incomplete at 23:00, and
+  the hold rule rightly refused it. But the daily file carries only each scheme's latest NAV, so the next night could
+  not bring those dates back. The rulebook said the history report would fill such gaps, and nothing ran it. Now a
+  catch-up job re-reads the last 7 days every night, and goes further back after an outage. Its first version had
+  faults of its own: an independent review showed that it could load a NAV a person had rejected, and that it lost
+  dates in a long outage without a word. It now only adds NAVs, and raises an alarm when a date leaves its window
+  with less than 90% of the usual funds.
 
 ## How it is built
 
