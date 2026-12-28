@@ -23,7 +23,8 @@ held. A week later, of the 3,653 funds on the site, 2 had a NAV for the 21st and
 | What you see | Meaning | What to do |
 | --- | --- | --- |
 | `status = 'failed'`, network error, timeout, HTTP 5xx | AMFI's history server is slow or down. It is not the server of the daily file, so the daily load can still work | Nothing for one night: the next run covers it. After three nights, check the site in a browser |
-| `status = 'running'` with no `finished_at` | Stopped after 20 minutes, or killed | The same |
+| `status = 'failed'`, error `SystemExit: 143` | Stopped by the 20-minute limit | The same |
+| `status = 'running'` with no `finished_at` | Killed, for example out of memory | The same. It does not count as read |
 | "has no NAV dated inside it" | AMFI answered with another report | Open `source_url` in a browser to see what AMFI sends |
 | "no known header" | AMFI may have changed its format | `format-change.md` |
 | `status = 'success'`, `notes` says INCOMPLETE | A date is leaving the 7 days with less than 90% of its funds. This is said once per date | See below |

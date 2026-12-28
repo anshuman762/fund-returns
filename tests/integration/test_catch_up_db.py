@@ -6,6 +6,8 @@ The first test replays the shape of 2026-12-18..24, when the daily load was held
 
 from __future__ import annotations
 
+import os
+import signal
 from datetime import date, timedelta
 
 import pytest
@@ -153,6 +155,22 @@ def test_a_failed_run_is_not_counted_as_read(fresh_db, amfi):  # noqa: F811
     assert _scalar(fresh_db, "SELECT status FROM raw.ingest_runs ORDER BY run_id DESC LIMIT 1") == "failed"
     amfi.catch_up({101: {28: "104.00"}}, today=TODAY + timedelta(days=6))
     assert amfi.periods() == ["frmdt=19-Dec-2026&todt=30-Dec-2026"]
+
+
+def test_a_run_stopped_by_the_time_limit_is_recorded_as_failed(fresh_db, amfi, monkeypatch):  # noqa: F811
+    from pipeline import catch_up
+
+    monkeypatch.setattr(catch_up.fetch, "fetch", lambda url: os.kill(os.getpid(), signal.SIGTERM) or b"")
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        with pytest.raises(SystemExit) as stopped:
+            catch_up.main([])
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert stopped.value.code == 143
+    status, error = _rows(fresh_db, "SELECT status, error FROM raw.ingest_runs")[0]
+    assert status == "failed"
+    assert error.startswith("SystemExit: 143")
 
 
 def test_gap_beyond_90_days_raises_the_alarm_once(fresh_db, amfi):  # noqa: F811

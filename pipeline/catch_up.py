@@ -4,7 +4,7 @@
 
 Why: NAVAll.txt carries only each scheme's latest NAV. When the daily load is held (METRICS.md 8.4), or a fund
 publishes after the nightly download, the next night's file has already moved on and that date is never offered again.
-METRICS.md 8.5.1 says those NAVs come from the history report; this job is what fetches it.
+METRICS.md 8.5 (item 1) says those NAVs come from the history backfill; this job is a small one, every night.
 
 **Window.** Normally the last --days days, ending YESTERDAY (IST), so a date is read every night until it is --days
 days old. No date is given up before that final read: after missed or failed nights the window reaches back to where
@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import logging
+import signal
 import sys
 import time
 from collections import Counter
@@ -192,12 +193,18 @@ def run(days: int = DEFAULT_DAYS, file_path: Path | None = None, today: date | N
     return EXIT_INCOMPLETE if alarm else 0
 
 
+def _stop(signum: int, frame: object) -> None:
+    """The cron's time limit sends SIGTERM. Raise, so that the run is recorded as failed and not left 'running'."""
+    raise SystemExit(128 + signum)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Add NAVs of the last few days that the daily file missed.")
     parser.add_argument("--days", type=int, default=DEFAULT_DAYS, help="re-read at least this many days (1 to 90)")
     parser.add_argument("--file", type=Path, help="read this history file instead of downloading (offline testing)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    signal.signal(signal.SIGTERM, _stop)
     return run(args.days, args.file)
 
 
