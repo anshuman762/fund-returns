@@ -9,6 +9,7 @@ Code computes every number. Agents build, check and explain. No AI in `pipeline/
 
 ## Runtime (nightly, Render cron, Python)
 
+0. **Catch up**: AMFI's history report for the last 7 days, ending yesterday, adds NAVs that earlier nights missed.
 1. **Ingest**: AMFI daily file (history in 90-day windows on first run); raw file landed with checksum; upsert on
    `(scheme_code, nav_date)`.
 2. **Validate**: `METRICS.md` §8 thresholds; suspicious rows to quarantine.

@@ -7,12 +7,16 @@ rows that pass into `ts.nav` on `(scheme_code, nav_date)`. Each run writes one r
 
 Exit codes: 0 success, 2 held (nothing loaded), anything else is a failure with a traceback.
 
-The same cron then runs `python -m pipeline.amfi_performance` (AMFI's published returns, `job = 'amfi_performance'`)
-and then `python -m pipeline.nightly_metrics` (our returns computed by the engine into `calc.*`, `job = 'metrics'`).
-The three run independently: a failed or held NAV ingest does not stop the others, and the other way round. The cron
-shows as failed if **any** job failed, so always check which `job` failed in `raw.ingest_runs` before acting. Each
-has its own runbook: `amfi-performance.md` and `metrics.md`. After re-running a failed or held ingest, re-run the
-metrics job too (see `metrics.md`), or its figures stay one day behind until the next night.
+The cron runs four jobs in this order. Each has its own `job` name in `raw.ingest_runs` and its own runbook:
+
+1. `python -m pipeline.catch_up` (`catch_up`): NAVs of the last 7 days that earlier nights missed. `catch-up.md`
+2. `python -m pipeline.ingest_daily` (`daily`): this runbook.
+3. `python -m pipeline.nightly_metrics` (`metrics`): our returns, computed by the engine. `metrics.md`
+4. `python -m pipeline.export_site` (`export`): the results the public site reads. `site-export.md`
+
+They run independently: a failed or held job does not stop the others. The cron shows as failed if **any** job
+failed, so always check which `job` failed in `raw.ingest_runs` before acting. After re-running a failed or held
+ingest by itself, re-run the metrics and export jobs too, or the site stays one day behind until the next night.
 
 ## Before anything else: the database role
 
@@ -103,7 +107,8 @@ So weekend and holiday files do **not** hold. A held run means the file really l
 (starts with "held for review:") and `notes`:
 
 - `file date ...: N schemes vs baseline B (hold if fewer than ...)`: AMFI's file is probably partial or still
-  being updated. Re-run later in the evening, once AMFI's file is complete.
+  being updated. The next night's `catch_up` job fills the date (see `catch-up.md`), so one held night needs no
+  action. To have the figures sooner, re-run once AMFI's file is complete.
 - `no file date: ...`: no date in the file has a business-day count. The file is probably stale, empty of
   equity and debt schemes, or a wrong page. Check AMFI in a browser, then re-run.
 

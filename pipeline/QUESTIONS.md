@@ -1,9 +1,11 @@
-# Questions for the fund expert (METRICS.md section 8): all settled by METRICS.md 1.1.0
+# Questions for the fund expert (METRICS.md section 8)
 
-These were open against version 1.0.0. Version 1.1.0 (approved by the owner on 2026-12-17) settles every one of them.
+Q1 to Q7 are settled. **Q8 to Q10 are open** (at the end).
+
+Q1 to Q7 were open against version 1.0.0. Version 1.1.0 (approved by the owner on 2026-12-17) settles every one.
 The pipeline (`pipeline/validate.py`, `pipeline/load.py`) implements the 1.1.0 text, including the boundary fix:
 a move to NAV / ref ≤ 0.5 or ≥ 2 always fails (§8.3.2), and only 0.5 < Q / S < 2 strictly is confirmed (§8.3.5).
-No question is open. New questions go below this list with the next free number.
+New questions go below this list with the next free number.
 
 ## Q1. "The scheme code is not in the scheme master": settled by §8.2
 
@@ -41,3 +43,29 @@ are settled by §8.3.5 (the next NAV confirms or rejects it).
 
 A late or corrected row is checked against both stored neighbours (S and N). Stored rows are never re-checked or
 removed because a late row arrives.
+
+## Q8. A real price move inside a gap: OPEN
+
+A debt scheme (5% limit) is stored at 100.00 on the 18th, 92.20 on the 23rd and 92.30 on the 24th. The history report
+then brings 92.00 for the 21st and 92.10 for the 22nd. Both agree with the 23rd (N) and fail against the 18th (S), so
+§8.3.3 rule 2 holds them, every time and for good: confirmation by the next NAV (§8.3.5) is not used when N exists.
+
+- Should a late row that passes against N, where N is itself outside the limit of S, load as confirmed?
+- The held rows join the scheme's open `day_change_exceeds_limit` item. A later, unrelated move can close that item as
+  `confirmed_by_next_nav` although these rows were never loaded. Which resolution should they get?
+
+Until this is settled, `pipeline.catch_up` names these rows in its run notes.
+
+## Q9. AMFI's two files disagree on a stored NAV: OPEN
+
+`pipeline.catch_up` never changes a stored NAV. It lists the difference in its run notes. When the history report
+differs from the NAV that came from the daily file, which one is right, and may it replace the stored one? No case has
+been seen: on 2026-12-18 the report for 12 to 17 December matched all 17,027 rows already stored.
+
+## Q10. Short dates in the hold rule's baseline: OPEN
+
+The history report has no whole-load check, so a date that AMFI itself leaves incomplete is stored as it is and counts
+towards the baseline `B` of §8.4. With a usual count of 7,700 and a report that stays at 6,000, the daily load is held
+until six such dates are among the last ten; after that it passes and the alarm goes quiet. `pipeline.catch_up` raises
+its own alarm as each such date leaves its window, but it too compares with the 30 days before, so it also goes quiet
+after about two weeks of short dates. Should §8.4 also leave them out of the baseline?
